@@ -1,0 +1,21 @@
+# Local reference copies, experiment archives and private working notes
+/references/
+/research/experiments/
+/research/history/*
+!/research/history/rollout-source-evaluation.md
+!/research/history/pi-direct.json
+!/research/history/probe-results.json
+
+# Private runs and generated datasets
+/runs/
+/datasets/
+/evidence/
+/outputs/
+
+# Local configuration and credentials
+.DS_Store
+.env
+.env.*
+!.env.example
+*.pem
+*.key

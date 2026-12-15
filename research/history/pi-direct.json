@@ -1,0 +1,102 @@
+{
+  "scope": "Loopback scripted model. Real Pi SDK and real tools. No Docker, no Verifiers, no Roller, no real model or training.",
+  "pi": "1.6.1",
+  "node": "v25.2.1",
+  "cases": [
+    {
+      "case": "with",
+      "model_calls": 3,
+      "captured_requests": 3,
+      "payloads_match_received_json": true,
+      "tools_offered": [
+        "read",
+        "bash",
+        "edit",
+        "write"
+      ],
+      "tools_run": [
+        "read",
+        "bash"
+      ],
+      "skill_advertised": true,
+      "skill_body_in_requests": [
+        2,
+        3
+      ],
+      "merged_bytes": 184379,
+      "matches_synthetic_output": true,
+      "initial_input_sha256": "f02600d4c55eaee7037e65d43d1af786ab5179f4c125002205dcac393c6fb0f6",
+      "input_unchanged": true,
+      "stdout_stderr_separate": false,
+      "tool_id_matches": true,
+      "visible_matches": true,
+      "model_visible_bytes": 51367,
+      "transient_file_present_after": false,
+      "expected": "1000",
+      "answer": "1000",
+      "grade": "pass"
+    },
+    {
+      "case": "without",
+      "model_calls": 2,
+      "captured_requests": 2,
+      "payloads_match_received_json": true,
+      "tools_offered": [
+        "read",
+        "bash",
+        "edit",
+        "write"
+      ],
+      "tools_run": [
+        "bash"
+      ],
+      "skill_advertised": false,
+      "skill_body_in_requests": [],
+      "merged_bytes": 184379,
+      "matches_synthetic_output": true,
+      "initial_input_sha256": "f02600d4c55eaee7037e65d43d1af786ab5179f4c125002205dcac393c6fb0f6",
+      "input_unchanged": true,
+      "stdout_stderr_separate": false,
+      "tool_id_matches": true,
+      "visible_matches": true,
+      "model_visible_bytes": 51370,
+      "transient_file_present_after": false,
+      "expected": "1000",
+      "answer": "1000",
+      "grade": "pass"
+    },
+    {
+      "case": "with_wrong",
+      "model_calls": 3,
+      "captured_requests": 3,
+      "payloads_match_received_json": true,
+      "tools_offered": [
+        "read",
+        "bash",
+        "edit",
+        "write"
+      ],
+      "tools_run": [
+        "read",
+        "bash"
+      ],
+      "skill_advertised": true,
+      "skill_body_in_requests": [
+        2,
+        3
+      ],
+      "merged_bytes": 184379,
+      "matches_synthetic_output": true,
+      "initial_input_sha256": "f02600d4c55eaee7037e65d43d1af786ab5179f4c125002205dcac393c6fb0f6",
+      "input_unchanged": true,
+      "stdout_stderr_separate": false,
+      "tool_id_matches": true,
+      "visible_matches": true,
+      "model_visible_bytes": 51373,
+      "transient_file_present_after": false,
+      "expected": "1000",
+      "answer": "500",
+      "grade": "fail"
+    }
+  ]
+}

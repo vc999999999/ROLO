@@ -1,0 +1,600 @@
+{
+  "scope": "Synthetic local Pi adapter probes, loopback inference. No Docker or paid model. All answers and tool choices are scripted. Diagnostics do not change the checked out files.",
+  "commits": {
+    "Roller": "a02c31ecda1dc08becfab94e1ca441d89522c679",
+    "verifiers": "c4b037f990535e22eed5dd77febef1e0537ac953"
+  },
+  "cases": [
+    {
+      "adapter": "rr",
+      "arm": "with",
+      "calls": 3,
+      "tool_results": 2,
+      "reply": "1000",
+      "expected": "1000",
+      "correct": true,
+      "raw_stdout_bytes": 184367,
+      "raw_stderr_bytes": 12,
+      "tool_visible_bytes": 51354,
+      "head_visible": false,
+      "tail_visible": true,
+      "stderr_visible": true,
+      "tool_names": [
+        "read",
+        "bash",
+        "edit",
+        "write",
+        "grep",
+        "find",
+        "ls"
+      ],
+      "skill_advertised": false,
+      "skill_text_in_requests": [
+        2,
+        3
+      ],
+      "stream": [
+        true,
+        true,
+        true
+      ],
+      "node_version": "v22.22.0",
+      "case": "rr-with-right",
+      "observed_at_fixture": [
+        {
+          "roles": [
+            "system",
+            "user"
+          ],
+          "tool_count": 7
+        },
+        {
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool"
+          ],
+          "tool_count": 7
+        },
+        {
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool",
+            "assistant",
+            "tool"
+          ],
+          "tool_count": 7
+        }
+      ],
+      "transient_file_exists_at_end": false,
+      "capture_status": "complete",
+      "captured_bodies_equal_endpoint": [
+        true,
+        true,
+        true
+      ],
+      "cost_field_usd": 0.0,
+      "conversion_error": "Pi message cannot be represented as text-only SFT: system",
+      "diagnostic_only": {
+        "skipped_system_message_end_events": 1,
+        "system_prompt_preserved": true,
+        "n_messages": 7,
+        "exported_target": "1000",
+        "last_tool_matches_request": true,
+        "mismatched_tool_exported_by_converter": true
+      },
+      "changed_fields_between_pi_and_endpoint": [
+        [],
+        [],
+        []
+      ],
+      "bash_event": {
+        "merged_bytes": 184379,
+        "exact_match_to_known_merged_fixture": true,
+        "separate_stdout_stderr": false,
+        "has_exit_code": true,
+        "content_matches_endpoint": true,
+        "call_id_matches_endpoint": true,
+        "truncation_unit": "bytes"
+      }
+    },
+    {
+      "adapter": "rr",
+      "arm": "with",
+      "calls": 3,
+      "tool_results": 2,
+      "reply": "500",
+      "expected": "1000",
+      "correct": false,
+      "raw_stdout_bytes": 184367,
+      "raw_stderr_bytes": 12,
+      "tool_visible_bytes": 51354,
+      "head_visible": false,
+      "tail_visible": true,
+      "stderr_visible": true,
+      "tool_names": [
+        "read",
+        "bash",
+        "edit",
+        "write",
+        "grep",
+        "find",
+        "ls"
+      ],
+      "skill_advertised": false,
+      "skill_text_in_requests": [
+        2,
+        3
+      ],
+      "stream": [
+        true,
+        true,
+        true
+      ],
+      "node_version": "v22.22.0",
+      "case": "rr-with-wrong",
+      "observed_at_fixture": [
+        {
+          "roles": [
+            "system",
+            "user"
+          ],
+          "tool_count": 7
+        },
+        {
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool"
+          ],
+          "tool_count": 7
+        },
+        {
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool",
+            "assistant",
+            "tool"
+          ],
+          "tool_count": 7
+        }
+      ],
+      "transient_file_exists_at_end": false,
+      "capture_status": "complete",
+      "captured_bodies_equal_endpoint": [
+        true,
+        true,
+        true
+      ],
+      "cost_field_usd": 0.0,
+      "conversion_error": "Pi message cannot be represented as text-only SFT: system",
+      "diagnostic_only": {
+        "skipped_system_message_end_events": 1,
+        "system_prompt_preserved": true,
+        "n_messages": 7,
+        "exported_target": "500",
+        "last_tool_matches_request": true,
+        "mismatched_tool_exported_by_converter": true
+      },
+      "changed_fields_between_pi_and_endpoint": [
+        [],
+        [],
+        []
+      ],
+      "bash_event": {
+        "merged_bytes": 184379,
+        "exact_match_to_known_merged_fixture": true,
+        "separate_stdout_stderr": false,
+        "has_exit_code": true,
+        "content_matches_endpoint": true,
+        "call_id_matches_endpoint": true,
+        "truncation_unit": "bytes"
+      }
+    },
+    {
+      "adapter": "rr",
+      "arm": "without",
+      "calls": 2,
+      "tool_results": 1,
+      "reply": "1000",
+      "expected": "1000",
+      "correct": true,
+      "raw_stdout_bytes": 184367,
+      "raw_stderr_bytes": 12,
+      "tool_visible_bytes": 51354,
+      "head_visible": false,
+      "tail_visible": true,
+      "stderr_visible": true,
+      "tool_names": [
+        "read",
+        "bash",
+        "edit",
+        "write",
+        "grep",
+        "find",
+        "ls"
+      ],
+      "skill_advertised": false,
+      "skill_text_in_requests": [],
+      "stream": [
+        true,
+        true
+      ],
+      "node_version": "v22.22.0",
+      "case": "rr-without-right",
+      "observed_at_fixture": [
+        {
+          "roles": [
+            "system",
+            "user"
+          ],
+          "tool_count": 7
+        },
+        {
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool"
+          ],
+          "tool_count": 7
+        }
+      ],
+      "transient_file_exists_at_end": false,
+      "capture_status": "complete",
+      "captured_bodies_equal_endpoint": [
+        true,
+        true
+      ],
+      "cost_field_usd": 0.0,
+      "conversion_error": "Pi message cannot be represented as text-only SFT: system",
+      "diagnostic_only": {
+        "skipped_system_message_end_events": 1,
+        "system_prompt_preserved": true,
+        "n_messages": 5,
+        "exported_target": "1000",
+        "last_tool_matches_request": true,
+        "mismatched_tool_exported_by_converter": true
+      },
+      "changed_fields_between_pi_and_endpoint": [
+        [],
+        []
+      ],
+      "bash_event": {
+        "merged_bytes": 184379,
+        "exact_match_to_known_merged_fixture": true,
+        "separate_stdout_stderr": false,
+        "has_exit_code": true,
+        "content_matches_endpoint": true,
+        "call_id_matches_endpoint": true,
+        "truncation_unit": "bytes"
+      }
+    },
+    {
+      "adapter": "vf",
+      "arm": "with",
+      "calls": 3,
+      "tool_results": 2,
+      "reply": "1000",
+      "expected": "1000",
+      "correct": true,
+      "raw_stdout_bytes": 184367,
+      "raw_stderr_bytes": 12,
+      "tool_visible_bytes": 51354,
+      "head_visible": false,
+      "tail_visible": true,
+      "stderr_visible": true,
+      "tool_names": [
+        "read",
+        "bash",
+        "edit",
+        "write"
+      ],
+      "skill_advertised": true,
+      "skill_text_in_requests": [
+        2,
+        3
+      ],
+      "stream": [
+        true,
+        true,
+        true
+      ],
+      "node_version": "v24.22.3",
+      "case": "vf-with-right",
+      "observed_at_fixture": [
+        {
+          "roles": [
+            "system",
+            "user"
+          ],
+          "tool_count": 4
+        },
+        {
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool"
+          ],
+          "tool_count": 4
+        },
+        {
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool",
+            "assistant",
+            "tool"
+          ],
+          "tool_count": 4
+        }
+      ],
+      "transient_file_exists_at_end": false,
+      "n_trace_calls": 3,
+      "n_nodes": 7,
+      "costs_usd": [
+        null,
+        null,
+        null
+      ],
+      "trace_contains_raw_head": false,
+      "last_tool_matches_request": true,
+      "root_reply_contains_skill_path": true,
+      "last_reply_equals_final_sampled_message": false,
+      "final_model_message": "1000"
+    },
+    {
+      "adapter": "vf",
+      "arm": "with",
+      "calls": 3,
+      "tool_results": 2,
+      "reply": "1000",
+      "expected": "1000",
+      "correct": true,
+      "raw_stdout_bytes": 184367,
+      "raw_stderr_bytes": 12,
+      "tool_visible_bytes": 51354,
+      "head_visible": false,
+      "tail_visible": true,
+      "stderr_visible": true,
+      "tool_names": [
+        "read",
+        "bash",
+        "edit",
+        "write"
+      ],
+      "skill_advertised": true,
+      "skill_text_in_requests": [
+        2,
+        3
+      ],
+      "stream": [
+        true,
+        true,
+        true
+      ],
+      "node_version": "v24.22.3",
+      "case": "vf-with-right-observer",
+      "observed_at_fixture": [
+        {
+          "roles": [
+            "system",
+            "user"
+          ],
+          "tool_count": 4
+        },
+        {
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool"
+          ],
+          "tool_count": 4
+        },
+        {
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool",
+            "assistant",
+            "tool"
+          ],
+          "tool_count": 4
+        }
+      ],
+      "transient_file_exists_at_end": false,
+      "n_trace_calls": 3,
+      "n_nodes": 7,
+      "costs_usd": [
+        null,
+        null,
+        null
+      ],
+      "trace_contains_raw_head": false,
+      "last_tool_matches_request": true,
+      "root_reply_contains_skill_path": true,
+      "last_reply_equals_final_sampled_message": false,
+      "final_model_message": "1000",
+      "changed_fields_between_pi_and_endpoint": [
+        [
+          "model"
+        ],
+        [
+          "model"
+        ],
+        [
+          "model"
+        ]
+      ],
+      "bash_event": {
+        "merged_bytes": 184379,
+        "exact_match_to_known_merged_fixture": true,
+        "separate_stdout_stderr": false,
+        "has_exit_code": true,
+        "content_matches_endpoint": true,
+        "call_id_matches_endpoint": true,
+        "truncation_unit": "bytes"
+      }
+    },
+    {
+      "adapter": "vf",
+      "arm": "with",
+      "calls": 3,
+      "tool_results": 2,
+      "reply": "500",
+      "expected": "1000",
+      "correct": false,
+      "raw_stdout_bytes": 184367,
+      "raw_stderr_bytes": 12,
+      "tool_visible_bytes": 51354,
+      "head_visible": false,
+      "tail_visible": true,
+      "stderr_visible": true,
+      "tool_names": [
+        "read",
+        "bash",
+        "edit",
+        "write"
+      ],
+      "skill_advertised": true,
+      "skill_text_in_requests": [
+        2,
+        3
+      ],
+      "stream": [
+        true,
+        true,
+        true
+      ],
+      "node_version": "v24.22.3",
+      "case": "vf-with-wrong",
+      "observed_at_fixture": [
+        {
+          "roles": [
+            "system",
+            "user"
+          ],
+          "tool_count": 4
+        },
+        {
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool"
+          ],
+          "tool_count": 4
+        },
+        {
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool",
+            "assistant",
+            "tool"
+          ],
+          "tool_count": 4
+        }
+      ],
+      "transient_file_exists_at_end": false,
+      "n_trace_calls": 3,
+      "n_nodes": 7,
+      "costs_usd": [
+        null,
+        null,
+        null
+      ],
+      "trace_contains_raw_head": false,
+      "last_tool_matches_request": true,
+      "root_reply_contains_skill_path": true,
+      "last_reply_equals_final_sampled_message": false,
+      "final_model_message": "500"
+    },
+    {
+      "adapter": "vf",
+      "arm": "without",
+      "calls": 2,
+      "tool_results": 1,
+      "reply": "1000",
+      "expected": "1000",
+      "correct": true,
+      "raw_stdout_bytes": 184367,
+      "raw_stderr_bytes": 12,
+      "tool_visible_bytes": 51354,
+      "head_visible": false,
+      "tail_visible": true,
+      "stderr_visible": true,
+      "tool_names": [
+        "read",
+        "bash",
+        "edit",
+        "write"
+      ],
+      "skill_advertised": false,
+      "skill_text_in_requests": [],
+      "stream": [
+        true,
+        true
+      ],
+      "node_version": "v24.22.3",
+      "case": "vf-without-right",
+      "observed_at_fixture": [
+        {
+          "roles": [
+            "system",
+            "user"
+          ],
+          "tool_count": 4
+        },
+        {
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool"
+          ],
+          "tool_count": 4
+        }
+      ],
+      "transient_file_exists_at_end": false,
+      "n_trace_calls": 2,
+      "n_nodes": 5,
+      "costs_usd": [
+        null,
+        null
+      ],
+      "trace_contains_raw_head": false,
+      "last_tool_matches_request": true,
+      "root_reply_contains_skill_path": false,
+      "last_reply_equals_final_sampled_message": true,
+      "final_model_message": "1000"
+    }
+  ],
+  "unit_tests": {
+    "Roller": {
+      "passed": 311,
+      "passed_subtests": 158
+    },
+    "verifiers": {
+      "passed": 150,
+      "skipped": 1,
+      "reason": "optional Harbor library missing"
+    }
+  },
+  "platform": "Apple Silicon macOS, Python 3.13.12",
+  "pins": {
+    "rr": "Pi 1.6.1 / Node 22.22.0",
+    "vf": "Pi 1.5.2 / pi-acp 0.0.34 / Node 24.22.3"
+  }
+}
