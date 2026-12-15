@@ -1,0 +1,10 @@
+{
+  "name": "rolo-p0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.19" },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.6.1",
+    "@earendil-works/pi-ai": "1.6.1"
+  }
+}

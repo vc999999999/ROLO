@@ -2,7 +2,7 @@
 
 2026 年 12 月 14 日 · [需求 22](https://github.com/vc999999999/Skillflux_Cloudflare/pull/22) · [按用例查看数据](./probe-results.json)
 
-> 这是选型时的实验记录。当前方案见 [v0.3 实现计划](../../docs/implementation-plan.md)。
+> 这是选型时的实验记录。当前方案见 [v0.4 实现计划](../../docs/implementation-plan.md)（首版改用“Pi + 只读扩展 + 宿主机薄代理”，暂未引入 Verifiers 调度层）。
 
 **建议首版采用 Verifiers 调度，Pi 执行，Pi 扩展记录工具事件，宿主机记录实际转发的请求。** 独立评分指定 `isolated`。Roller 的请求核对和导出流程值得借鉴。当前 Pi 执行日志转训练样本的路径有兼容问题，不宜直接接入生产。
 

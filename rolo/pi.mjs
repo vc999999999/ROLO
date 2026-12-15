@@ -1,0 +1,52 @@
+// Pi runs the actual loop and validates the tool calls. All side effects go through the sandbox.
+import { readFileSync } from "node:fs";
+import { runAgentLoop } from "@earendil-works/pi-agent-core";
+import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
+
+const cfg = JSON.parse(readFileSync(0, "utf8"));
+const model = {
+  api: "openai-completions", provider: "rolo-local", id: cfg.model, name: cfg.model,
+  baseUrl: cfg.url + "/v1", reasoning: false, input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 8192, maxTokens: cfg.max_tokens,
+  compat: { supportsDeveloperRole: false, supportsStore: false, supportsStrictMode: false,
+            supportsUsageInStreaming: true, maxTokensField: "max_tokens" },
+};
+let seq = 0, turns = 0, lastAction, repeated = 0;
+const tools = cfg.tools.map(tool => ({
+  ...tool, label: tool.name,
+  async execute(call_id, args) {
+    const response = await fetch(cfg.url + "/tool", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + cfg.auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ call_id, name: tool.name, args })
+    });
+    if (!response.ok) throw new Error("Sandbox unavailable");
+    const res = await response.json();
+    return { content: [{ type: "text", text: res.text }], details: { exitCode: res.exit_code } };
+  }
+}));
+const options = {
+  model, apiKey: cfg.auth, temperature: cfg.temperature, maxTokens: cfg.max_tokens,
+  maxRetries: 0, convertToLlm: messages => messages, toolExecution: "sequential",
+  onPayload(payload) { return { ...payload, max_tokens: cfg.max_tokens, top_p: cfg.top_p, top_k: cfg.top_k }; },
+  finishTurn({ message, toolResults }) {
+    const action = JSON.stringify([
+      message.content.filter(c => c.type === "toolCall").map(c => [c.name, c.arguments]),
+      toolResults.map(r => r.content)
+    ]);
+    repeated = action === lastAction ? repeated + 1 : 1;
+    lastAction = action;
+    if (++turns >= cfg.max_turns || repeated >= 3) return { action: "end" };
+  }
+};
+const messages = [
+  { role: "system", content: cfg.system, timestamp: Date.now() },
+  { role: "user", content: cfg.prompt, timestamp: Date.now() }
+];
+await runAgentLoop(messages, { messages: [], tools }, options, event => {
+  // Streaming deltas are already captured at the HTTP boundary. Keep final Pi messages.
+  if (event.type === "message_update") return;
+  process.stdout.write(JSON.stringify({ source_id: "pi", source_seq: ++seq, at: Date.now(), event }) + "\n");
+}, AbortSignal.timeout(cfg.timeout_ms), streamSimple);
+process.stdout.write(JSON.stringify({ end: true, emitted: seq }) + "\n");

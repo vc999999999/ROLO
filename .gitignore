@@ -6,11 +6,24 @@
 !/research/history/pi-direct.json
 !/research/history/probe-results.json
 
-# Private runs and generated datasets
+# Local artifacts, datasets and release archives
+/artifacts/
+/dist/
 /runs/
 /datasets/
 /evidence/
 /outputs/
+/models/
+*.safetensors
+*.whl
+*.pub
+
+# Installed dependencies and caches
+/.venv/
+/node_modules/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
 
 # Local configuration and credentials
 .DS_Store

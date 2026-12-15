@@ -1,0 +1,6 @@
+# Exclude internal planning and historical experiment records from git archive.
+/docs/requirements.md export-ignore
+/docs/implementation-plan.md export-ignore
+/research export-ignore
+/artifacts export-ignore
+/dist export-ignore

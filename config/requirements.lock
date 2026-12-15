@@ -1,0 +1,6 @@
+-r requirements-reader.lock
+mlx==0.32.5
+mlx-lm==0.32.2
+mlx-metal==0.32.5
+protobuf==7.37.0
+sentencepiece==0.2.3
