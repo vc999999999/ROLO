@@ -70,22 +70,33 @@ import json
 
 names = ['requirements.lock', 'requirements-reader.lock']
 docs = {name: (Path('config') / name).read_text() for name in names}
-versions = dict(line.split('==') for text in docs.values() for line in text.splitlines() if '==' in line)
+(answer,) = [line.split('==')[1] for line in docs[names[1]].splitlines() if line.startswith('numpy==')]
 task = dict(
-    task_id='include',
+    task_id='lookup-numpy',
     documents=docs,
     entrypoint=names[0],
-    prompt='Use read to inspect requirements.lock, then follow its -r include. '
-           'Return the versions of mlx-lm and safetensors in that order, separated by a comma, without spaces.',
-    answer=versions['mlx-lm'] + ',' + versions['safetensors'],
+    prompt='请调用 read 读取 requirements.lock。找到以 -r 开头的那一行后，再次调用 read，'
+           '读取这一行指定的依赖文件。请查出第二份文件中 numpy 的版本号。最后只回复版本号本身。',
+    answer=answer,
 )
 print(json.dumps(task))
 PY
 out=artifacts/retention/include-01
 .venv/bin/python -B -m rolo.retention collect "$out" \
-  --tasks artifacts/retention/include.jsonl --sweep --kv fork --kv-mib 448 \
-  --max-turns 6 --max-tokens 1280
+  --tasks artifacts/retention/include.jsonl --sweep --no-thinking --kv fork --kv-mib 768 \
+  --max-turns 6 --max-tokens 160
+.venv/bin/python -B -m rolo.retention verify "$out" --key "$out.pub"
+cat "$out/comparisons.jsonl"
 ```
+
+这一例关闭显式思考，先验证工具回执和分叉。一次本地 Qwen3-8B-4bit 测试中，模型在第一轮查入口文件，第二轮查被引用的文件，第三轮答对。两次保留完整历史的重跑都答对。遮挡同一条入口文件回执时，观察到两种结果。
+
+| 分叉轮次 | 模型当时可见的证据 | 实际结果 |
+| --- | --- | --- |
+| 第 2 轮 | 看不到入口文件中的引用路径 | 猜错文件名，重读入口文件后仍答错 |
+| 第 3 轮 | 已收到第二份文件的正文 | 直接答对 |
+
+这两个时点均没有等长对照。只凭这个样本不能制定通用的缓存保留期限。若需同时采集显式推理，请去掉 `--no-thinking` 和 `--max-tokens 160`，改用新目录。不同设置可能产生不同的行为。
 
 **文件和浏览器任务**可以沿用[批量采集题库](production.md)的 `prompts/*.jsonl`。使用 `inputs` 的 Base64 文件和 `check` 验收规则，支持 `exact`、`python`、`workbook`、`browser` 和 `design`。这些任务会执行输入中的代码和模型操作，只运行来源可信的题库。每组都在全新断网容器里重建起始文件，走无指南路径。默认镜像为 `rolo-p0:1`，网页任务用 `--image rolo-batch:1`。同一批次共用一个镜像，实际镜像 ID 会写入设置。
 
