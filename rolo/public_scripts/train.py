@@ -12,6 +12,17 @@ def load_prepared(path):
     return [json.loads(line) for line in path.read_bytes().splitlines() if line.strip()]
 
 
+def as_tensors(row, device='cpu'):
+    import torch
+    inputs = torch.tensor([row['input_ids']], dtype=torch.long, device=device)
+    labels = torch.tensor([row['labels']], dtype=torch.long, device=device)
+    if inputs.shape != labels.shape or not (labels != -100).any():
+        raise ValueError('invalid tensor shape or empty supervision')
+    if not ((labels == -100) | (inputs == labels)).all():
+        raise ValueError('target token mismatch')
+    return inputs, labels
+
+
 def resolve_model_dir(profile, model_dir=None):
     if model_dir:
         return str(model_dir)
@@ -37,6 +48,9 @@ def main():
     parser.add_argument('--seed', type=int, default=42)
     args = parser.parse_args()
 
+    if (args.package_dir / 'profiles' / args.profile / 'tokenizer.lock.json').exists():
+        if not args.model_dir:
+            parser.error('pass --model-dir for the exact model revision in the profile')
     from peft import LoraConfig, get_peft_model
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -69,8 +83,7 @@ def main():
 
     for epoch in range(args.epochs):
         for i, row in enumerate(train_rows):
-            input_ids = torch.tensor([row['input_ids']], dtype=torch.long, device=model.device)
-            labels = torch.tensor([row['labels']], dtype=torch.long, device=model.device)
+            input_ids, labels = as_tensors(row, model.device)
             out = model(input_ids=input_ids, labels=labels)
             loss = out.loss / args.grad_accum
             loss.backward()

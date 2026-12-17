@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>ROLO · 记忆证据与结算对照</title>
+<style>
+:root{color-scheme:light;--ink:#182f32;--soft:#526466;--green:#006750;--red:#a03825;--line:#d6dedc;--paper:#fffefa}
+*{box-sizing:border-box}body{margin:0;background:#f4f5ef;color:var(--ink);font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:1140px;margin:auto;padding:44px 32px 72px}a{color:#076758;text-underline-offset:3px}
+header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #9eaca9;padding-bottom:14px}
+header strong{font-size:20px;letter-spacing:.09em}h1{margin:38px 0 8px;font-size:clamp(28px,4.3vw,45px);line-height:1.3;letter-spacing:-.035em}
+h2{font-size:24px;line-height:1.4;margin:40px 0 10px}p{margin:6px 0 14px}small,.note{color:var(--soft);font-size:13px}
+.triple,.sources{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}article{background:var(--paper);padding:18px 21px;border:1px solid var(--line);border-radius:9px}
+article.current{--bar:#13775e}article.history{--bar:#526c94}article.empty{--bar:#847653}article .number{font:600 40px/1.2 system-ui;margin:9px 0 4px;color:var(--bar)}
+.number span{font-size:22px;color:#788586;font-weight:400}progress{width:100%;accent-color:var(--bar);height:8px;margin:5px 0 9px}
+article p:last-child{margin:0}small{display:block;overflow-wrap:anywhere}b,strong{font-weight:600}b{font-variant-numeric:tabular-nums}
+#compare{background:var(--paper);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.toolbar{display:flex;gap:6px;margin:16px 0;align-items:center;flex-wrap:wrap}
+button{font:inherit;cursor:pointer;border:1px solid #bcc7c3;border-radius:7px;background:transparent;padding:5px 14px;color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:white}
+#count{margin-left:auto}.head,summary{display:grid;grid-template-columns:1.45fr 1.3fr 1fr 1fr 1fr;align-items:center;gap:9px;padding:13px 32px 13px 18px}
+.head{font-size:13px;color:var(--soft);background:#e4eae5}
+summary{cursor:pointer;position:relative;border-top:1px solid var(--line);list-style:none}
+summary::-webkit-details-marker{display:none}summary:hover,details[open] summary{background:#f0f5f2}
+summary:after{position:absolute;right:13px;content:'+';color:#57706d;font-size:19px}details[open] summary:after{content:'−'}
+section{padding:4px 18px 15px;background:#f0f5f2}section p{font-size:14px}section .triple>div{background:white;border:1px solid var(--line);border-radius:7px;padding:12px 14px;font-size:13px}
+section .triple{margin-bottom:10px}section small{font:12px/1.6 ui-monospace,monospace}
+.ok{color:var(--green)}.bad{color:var(--red)}.wait{color:#816121}.sources{grid-template-columns:1fr 1fr}.sources small{display:inline}
+.sources article{scroll-margin:22px}.sources article:target{outline:2px solid var(--green)}.sources a{margin-right:8px;font-weight:600}
+footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--line)}
+@media(max-width:760px){
+main{padding:22px 14px 45px}.triple{gap:6px}.triple article{font-size:12px;padding:12px 6px}
+article .number{font-size:26px}.number span{font-size:14px}section .triple,.sources{grid-template-columns:1fr}
+.head{display:none}summary{grid-template-columns:1fr 1fr 1fr;gap:8px;padding:14px}
+summary span:first-child{grid-column:span 2}summary span:nth-child(2){font-size:13px;padding-right:6px}
+summary:after{top:8px;right:7px}summary span:nth-child(n+3):before{font-size:12px;display:block;color:var(--soft)}
+summary span:nth-child(3):before{content:'有效版本'}summary span:nth-child(4):before{content:'完整历史'}summary span:nth-child(5):before{content:'无记忆'}
+button{padding:5px 8px;font-size:13px}header small{font-size:11px}b{font-size:13px}small{font-size:12px}}
+@media print{body{background:white}main{padding:0}.toolbar{display:none}details,article{break-inside:avoid}}
+</style>
+<main>
+<header><strong>ROLO</strong><small>记忆实验 01　/　内部评测 · 合成账本</small></header>
+<h1>同一笔业务，三种记忆条件</h1>
+<p>本地 Qwen3-8B 4bit · @@sessions@@ 个独立会话 · @@notices@@ 条通知 · @@cases@@ 笔业务 · 未训练</p>
+<div class="triple">@@cards@@</div>
+<p><strong>按同一笔业务配对，有效版本组对完整历史组为 @@wins@@ 胜、@@losses@@ 负、@@ties@@ 平。</strong></p>
+<p class="note">业务通过数包含有依据且算对的结算，以及确实没有适用规则时的正确暂停。缺少依据时选择暂停是审慎的，但对应的可结算业务仍未完成。</p>
+<h2>逐笔核对</h2>
+<p>展开任一行，查看提交前模型实际收到的通知。金额后的编号是 Agent 引用的来源。三个条件的首轮请求逐字节一致。</p>
+<div class="toolbar" role="group" aria-label="筛选案例">
+<button data-tag="" aria-pressed="true">全部</button>
+<button data-tag="diff" aria-pressed="false">提交有差异</button>
+<button data-tag="error" aria-pressed="false">错误提交</button>
+<button data-tag="pause" aria-pressed="false">应当暂停</button>
+<small id="count" aria-live="polite">@@cases@@ 笔</small>
+</div>
+<div id="compare"><div class="head"><span>案例 / 项目</span><span>标准结果 / 输入</span><span>有效版本</span><span>完整历史</span><span>无记忆</span></div>@@cases_html@@</div>
+<h2>记忆写入与拦截</h2>
+<p>@@stored@@ 条成功写入，@@notices_with_rejections@@ 条通知触发了 @@blocked_write_calls@@ 次拦截。系统拦截与模型主动跳过分别统计。</p>
+<div class="sources">@@writes@@</div>
+<footer class="note">@@requests@@ 次模型请求 · @@calls@@ 次工具执行 · @@delivered@@ 条回执进入后续请求。<br>
+模拟业务日为 2026 年 1 月。每条规则只适用于同一项目和单据代码。选择历史版本时，先找已生效的最新通知，再判断是否撤销或过期。证据送达和动作引用都可核对，无法直接据此判断模型的内部思考。<br>
+<a href="DESIGN.md">实验设计</a>　<a href="data/comparisons.csv">逐笔 CSV</a>　<a href="data/metrics.json">统计 JSON</a>　<a href="README.md">复核方法</a></footer>
+</main>
+<script>
+const rows = Array.from(document.querySelectorAll('.case'));
+const buttons = document.querySelectorAll('button[data-tag]');
+buttons.forEach(button => button.addEventListener('click', () => {
+  const tag = button.dataset.tag;
+  buttons.forEach(b => b.setAttribute('aria-pressed', String(b === button)));
+  rows.forEach(row => { row.hidden = !!tag && !row.dataset.tags.split(' ').includes(tag); });
+  document.getElementById('count').textContent = rows.filter(r => !r.hidden).length + ' 笔';
+}));
+document.querySelectorAll('a[href^="#Q"]').forEach(link => link.addEventListener('click', () => {
+  buttons[0].click();
+  document.getElementById(link.hash.slice(1)).open = true;
+}));
+</script>
+</html>

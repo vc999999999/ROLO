@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import time
 
-from .inference import endpoint, parse_generation, split_thinking
+from .inference import endpoint, parse_generation, split_thinking, stream_events
 from .sandbox import TOOLS
 from .storage import append, canonical, digest, lines, ms, write
 
@@ -32,14 +32,10 @@ def skill_prompt(skill, system=SYSTEM):
 
 
 def decode_response(raw):
-    frames = [line[6:] for line in raw.splitlines() if line.startswith(b'data: ')]
-    if not frames or frames[-1] != b'[DONE]':
-        raise ValueError('incomplete SSE')
     content, calls, finish, usage = '', {}, None, None
-    for line in frames[:-1]:
-        event = json.loads(line)
+    for event in stream_events(raw):
         usage = event.get('usage') or usage
-        for choice in event['choices']:
+        for choice in event.get('choices', []):
             delta = choice['delta']
             content += delta.get('content') or ''
             for c in delta.get('tool_calls') or []:
@@ -50,6 +46,8 @@ def decode_response(raw):
                 for key in ('name', 'arguments'):
                     item['function'][key] += c.get('function', {}).get(key) or ''
             finish = choice.get('finish_reason') or finish
+    if not finish:
+        raise ValueError('response has no finish reason')
     message = dict(role='assistant', content=content)
     if calls:
         message['tool_calls'] = list(calls.values())
@@ -57,13 +55,19 @@ def decode_response(raw):
 
 
 class Capture:
-    def __init__(self, store, directory, box, model, skill):
+    def __init__(
+        self, store, directory, box, model, skill, *,
+        system=SYSTEM, tools=TOOLS, limits=LIMITS, tool_source='sandbox',
+    ):
         self.store, self.path, self.box, self.model = store, directory, box, model
         self.skill = skill
+        self.system = skill_prompt(skill, system) if skill else system
+        self.declarations = tools
+        self.tool_source = tool_source
         self.auth, self.local = secrets.token_hex(32), secrets.token_hex(32)
         self.requests, self.tools, self.visible = [], [], {}
         self.turn = 0
-        self.limits = dict(LIMITS)
+        self.limits = dict(limits)
         if getattr(model, 'thinking', False):
             self.limits['max_tokens'] = 2048
         self.started = time.monotonic()
@@ -90,7 +94,7 @@ class Capture:
         start = time.monotonic()
         self.pending_digest = digest(body)
         request = json.loads(body)
-        if request['messages'][0]['content'] != (skill_prompt(self.skill) if self.skill else SYSTEM):
+        if request['messages'][0]['content'] != self.system:
             raise ValueError('system prompt drift')
         record = dict(
             request_id=f'{self.path.name}-r{self.turn}',
@@ -131,6 +135,10 @@ class Capture:
             append(self.path / 'failures.jsonl', record)
             raise
         gen = self.model.generation
+        if getattr(self.model, 'upstream', None):
+            request_bytes, response_bytes = self.model.upstream
+            record['upstream_request_ref'] = self.store.put(request_bytes, 'application/json')
+            record['upstream_response_ref'] = self.store.put(response_bytes, 'text/event-stream')
         thought = None
         if 'output' in gen:
             thought, _ = split_thinking(gen['output'])
@@ -168,7 +176,7 @@ class Capture:
         row.update(
             request_id=parent['request_id'],
             attempt_id=parent['attempt_id'],
-            source_id='sandbox',
+            source_id=self.tool_source,
             source_seq=len(self.tools) + 1,
         )
         append(self.path / 'executions.jsonl', row)
@@ -183,9 +191,9 @@ class Capture:
                 model=self.model.name,
                 url=f'http://127.0.0.1:{port}',
                 auth=self.auth,
-                tools=TOOLS,
+                tools=self.declarations,
                 prompt=task['prompt'],
-                system=skill_prompt(self.skill) if self.skill else SYSTEM,
+                system=self.system,
             )
             # Keep Pi's source events even when the process is interrupted before agent_end.
             journal = self.path / 'pi-stream.jsonl'
@@ -196,7 +204,7 @@ class Capture:
                     stdout=stream,
                     stderr=subprocess.PIPE,
                     cwd=home,
-                    timeout=LIMITS['timeout_ms'] / 1000 + 30,
+                    timeout=self.limits['timeout_ms'] / 1000 + 30,
                     env={'HOME': home, 'PATH': os.environ['PATH'], 'LANG': 'C.UTF-8'},
                 )
             events = lines(journal)
@@ -220,11 +228,11 @@ class Capture:
                 raise ValueError('source sequence gap')
             write(
                 self.path / 'source.json',
-                dict(
-                    pi=emitted,
-                    proxy=self.turn,
-                    sandbox=len(self.tools),
-                    pi_stream_sha256=digest(journal.read_bytes()),
-                ),
+                {
+                    'pi': emitted,
+                    'proxy': self.turn,
+                    self.tool_source: len(self.tools),
+                    'pi_stream_sha256': digest(journal.read_bytes()),
+                },
             )
         return self.requests, self.tools

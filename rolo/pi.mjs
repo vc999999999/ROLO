@@ -8,11 +8,11 @@ const model = {
   api: "openai-completions", provider: "rolo-local", id: cfg.model, name: cfg.model,
   baseUrl: cfg.url + "/v1", reasoning: false, input: ["text"],
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-  contextWindow: 8192, maxTokens: cfg.max_tokens,
+  contextWindow: cfg.context_window ?? 8192, maxTokens: cfg.max_tokens,
   compat: { supportsDeveloperRole: false, supportsStore: false, supportsStrictMode: false,
             supportsUsageInStreaming: true, maxTokensField: "max_tokens" },
 };
-let seq = 0, turns = 0, lastAction, repeated = 0;
+let seq = 0, turns = 0, lastAction, repeated = 0, failures = 0;
 const tools = cfg.tools.map(tool => ({
   ...tool, label: tool.name,
   async execute(call_id, args) {
@@ -29,7 +29,17 @@ const tools = cfg.tools.map(tool => ({
 const options = {
   model, apiKey: cfg.auth, temperature: cfg.temperature, maxTokens: cfg.max_tokens,
   maxRetries: 0, convertToLlm: messages => messages, toolExecution: "sequential",
-  onPayload(payload) { return { ...payload, max_tokens: cfg.max_tokens, top_p: cfg.top_p, top_k: cfg.top_k }; },
+  onPayload(payload) {
+    const body = { ...payload, top_p: cfg.top_p, top_k: cfg.top_k };
+    delete body.max_tokens;
+    delete body.max_completion_tokens;
+    body[cfg.max_tokens_field ?? "max_tokens"] = cfg.max_tokens;
+    // A routing decision can explicitly skip every guide. No target name is supplied.
+    if (cfg.routing_tools?.length) {
+      body.tools = body.tools.filter(t => cfg.routing_tools.includes(t.function.name) === (turns === 0));
+    }
+    return body;
+  },
   finishTurn({ message, toolResults }) {
     const action = JSON.stringify([
       message.content.filter(c => c.type === "toolCall").map(c => [c.name, c.arguments]),
@@ -37,7 +47,12 @@ const options = {
     ]);
     repeated = action === lastAction ? repeated + 1 : 1;
     lastAction = action;
-    if (++turns >= cfg.max_turns || repeated >= 3) return { action: "end" };
+    const failed = toolResults.some(r => r.isError || r.details?.exitCode > 0);
+    failures = failed ? failures + 1 : 0;
+    if (++turns >= cfg.max_turns || repeated >= 3 ||
+        (cfg.max_consecutive_failures && failures >= cfg.max_consecutive_failures)) {
+      return { action: "end" };
+    }
   }
 };
 const messages = [

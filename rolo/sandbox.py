@@ -181,11 +181,15 @@ class Box:
         finally:
             self.tmp.cleanup()
 
-    def snapshot(self):
+    def snapshot_files(self):
         tree = json.loads(docker('exec', self.name, 'python3', '-I', '-B', '-c', SNAPSHOT))
         for entry in tree.values():
             if 'data' in entry:
                 entry['ref'] = self.store.put(base64.b64decode(entry.pop('data')))
+        return tree
+
+    def snapshot(self):
+        tree = self.snapshot_files()
         if tree['work/input.xlsx']['ref']['sha256'] != digest(self.frozen):
             raise ValueError('input changed')
         return self.store.put(tree)

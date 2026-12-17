@@ -1,6 +1,7 @@
 """Prepare tokenized SFT tensors and verify label masks from a SkillFlux public package."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -80,9 +81,19 @@ def render_sample(tokenizer, sample, sup, max_length):
     return {'sample_id': sample['sample_id'], 'split': sample['split'], 'input_ids': ids, 'labels': labels}
 
 
-def resolve_tokenizer(profile, model_dir=None):
+def resolve_tokenizer(profile, model_dir=None, lock=None):
     from transformers import AutoTokenizer
 
+    if lock:
+        if lock['base_model'] != profile['base_model'] or lock['revision'] != profile['revision']:
+            raise ValueError('tokenizer revision mismatch')
+        if not model_dir:
+            raise ValueError('pass --tokenizer-dir with the pinned tokenizer files')
+        for name, expected in lock['sha256'].items():
+            if Path(name).name != name or name in ('.', '..'):
+                raise ValueError('unsafe tokenizer file name')
+            if hashlib.sha256((model_dir / name).read_bytes()).hexdigest() != expected:
+                raise ValueError('tokenizer digest mismatch: ' + name)
     if model_dir:
         return AutoTokenizer.from_pretrained(str(model_dir), local_files_only=True, trust_remote_code=False)
     try:
@@ -106,9 +117,14 @@ def main():
 
     pkg = args.package_dir
     profile = json.loads((pkg / 'profiles' / args.profile / 'profile.json').read_text())
-    max_len = int(profile.get('max_length', 4096))
-    supervision = {row['sample_id']: row for row in read_jsonl(pkg / 'labels/supervision.jsonl')}
-    tokenizer = resolve_tokenizer(profile, args.tokenizer_dir)
+    max_len = int(profile.get('context_limit', profile.get('max_length', 4096)))
+    label_rows = read_jsonl(pkg / 'labels/supervision.jsonl') + read_jsonl(pkg / 'labels/validation.jsonl')
+    supervision = {row['sample_id']: row for row in label_rows}
+    if len(supervision) != len(label_rows):
+        raise ValueError('duplicate supervision ID')
+    lock_path = pkg / 'profiles' / args.profile / 'tokenizer.lock.json'
+    lock = json.loads(lock_path.read_text()) if lock_path.is_file() else None
+    tokenizer = resolve_tokenizer(profile, args.tokenizer_dir, lock)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     rejected = []
@@ -147,7 +163,7 @@ def main():
     }
     (args.out_dir / 'prepare_report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    if counts.get('train', 0) == 0:
+    if counts.get('train', 0) == 0 or rejected:
         sys.exit(2)
 
 

@@ -11,7 +11,7 @@ import time
 from . import CONFIG, ROOT
 from .checks import require
 from .fetch import sha
-from .storage import Evidence, canonical, lines, read
+from .storage import canonical, lines, read
 from .tasks import task as make_task
 
 SECRET_OR_LEAK = re.compile(
@@ -43,9 +43,8 @@ def scan_public_payload(obj, label):
 
 
 def build_public_eval(out_dir):
-    from io import BytesIO
     from openpyxl import Workbook
-    from .tasks import decorate, encode
+    from .tasks import decorate
 
     wb = Workbook()
     ws = wb.active
@@ -107,7 +106,6 @@ def export_public(batch, out_dir, *, slug='ledger-formula-repair', version='0.1.
 
     train_rows, val_rows, sup_rows, lin_rows, ver_rows = [], [], [], [], []
     seen_ver = set()
-    store = Evidence(batch)
 
     for s in samples:
         sid = s['sample_id']

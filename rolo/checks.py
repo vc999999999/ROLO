@@ -1,4 +1,4 @@
-"""Offline, fail-closed reconciliation of a P0 trace and its deployed tool protocol."""
+"""Reconcile Pi events, physical requests and tool receipts, then check task-specific state."""
 
 import json
 from pathlib import PurePosixPath
@@ -57,13 +57,28 @@ def check_generation(gen, r):
     return error
 
 
-def reconcile(store, trace, task, skill):
-    path = store.root / 'evidence/runs' / trace['trace_id']
+def message_values(messages):
+    """Pi re-serializes JSON function arguments. Compare values without changing wire evidence."""
+    for message in messages:
+        if 'tool_calls' not in message:
+            yield message
+            continue
+        calls = []
+        for call in message['tool_calls']:
+            fn = call['function']
+            arguments = json.dumps(json.loads(fn['arguments']), sort_keys=True, allow_nan=False)
+            calls.append(dict(call, function=dict(fn, arguments=arguments)))
+        yield dict(message, tool_calls=calls)
+
+
+def check_session(store, uid, system, prompt, definitions, limits, *, tool_source, with_skill=False,
+                  directory=None, final_snapshot=None):
+    path = directory if directory is not None else store.root / 'evidence/runs' / uid
     reqs = lines(path / 'requests.jsonl')
     tools = lines(path / 'tools.jsonl') if (path / 'tools.jsonl').exists() else []
     events = lines(path / 'events.jsonl')
     counts = read(path / 'source.json')
-    for rows, source in ((events, 'pi'), (reqs, 'proxy'), (tools, 'sandbox')):
+    for rows, source in ((events, 'pi'), (reqs, 'proxy'), (tools, tool_source)):
         require(len(rows) == counts[source], source + ' count')
         for n, row in enumerate(rows, 1):
             require(row['source_seq'] == n and row['source_id'] == source, source + ' sequence gap')
@@ -78,7 +93,6 @@ def reconcile(store, trace, task, skill):
             and events == [dict(capture_seq=i, **item) for i, item in enumerate(raw, 1)],
             'native event mismatch',
         )
-    require(len(reqs) == trace['requests'] and len(tools) == trace['tools'], 'summary count')
     require(
         reqs
         and events
@@ -91,28 +105,17 @@ def reconcile(store, trace, task, skill):
     require(len(answers) == len(reqs), 'Pi response count')
     dispatch = lines(path / 'dispatch.jsonl')
     require(len(dispatch) == len(reqs), 'physical request count')
-    profile = read(store.root / 'profile.json')
-    base = profile['system']
-    system = base + '\n\n<skill>\n' + skill + '</skill>' if trace['arm'] == 'with' else base
-    history = [dict(role='system', content=system), dict(role='user', content=task['prompt'])]
+    history = [dict(role='system', content=system), dict(role='user', content=prompt)]
     require(
         [dict(role=m['role'], content=m['content']) for m in native[:2]] == history, 'native prompt mismatch'
     )
-    declarations = [dict(type='function', function=t) for t in profile['tools']]
-    require(trace['usage'] == ('injected' if trace['arm'] == 'with' else 'none'), 'usage mismatch')
+    declarations = [dict(type='function', function=t) for t in definitions]
     require(
         len({r['attempt_id'] for r in reqs}) == len({r['request_id'] for r in reqs}) == len(reqs),
         'duplicate physical request ID',
     )
     calls = {}
     tree = read(path / 'initial.json')
-    require(
-        checked_tree(store, tree)['work/input.xlsx']['ref']['sha256']
-        == task['input_ref']['sha256']
-        == task['input_sha256'],
-        'unfrozen input',
-    )
-    store.get(task['input_ref'])
     for row in tools:
         require(row['call_id'] not in calls, 'duplicate call')
         calls[row['call_id']] = row
@@ -135,7 +138,7 @@ def reconcile(store, trace, task, skill):
     for i, r in enumerate(reqs):
         require(
             r['status_code'] == 200
-            and r['request_id'] == f'{trace["trace_id"]}-r{i + 1}'
+            and r['request_id'] == f'{uid}-r{i + 1}'
             and r['attempt_id'] == r['request_id'] + '-a1',
             'foreign or failed request',
         )
@@ -143,14 +146,25 @@ def reconcile(store, trace, task, skill):
         req = json.loads(store.get(r['request_ref']))
         require(
             all(
-                req[k] == v
-                for k, v in profile['limits'].items()
+                req[limits.get('max_tokens_field', k) if k == 'max_tokens' else k] == v
+                for k, v in limits.items()
                 if k in ('temperature', 'max_tokens', 'top_p', 'top_k')
             ),
             'sampling drift',
         )
-        require(req['messages'] == history and req['tools'] == declarations, 'physical prefix or tools changed')
-        require(r['skill_in_request'] == (trace['arm'] == 'with'), 'skill exposure mismatch')
+        available = declarations
+        if limits.get('routing_tools'):
+            routed = set(limits['routing_tools'])
+            available = [t for t in declarations if (t['function']['name'] in routed) == (i == 0)]
+            require(available, 'empty tools for phase')
+        if limits.get('router_only_first') and i == 0:
+            available = [t for t in declarations if t['function']['name'] == 'load_skill']
+            require(len(available) == 1, 'invalid routing tools')
+        require(
+            list(message_values(req['messages'])) == list(message_values(history)) and req['tools'] == available,
+            'physical prefix or tools changed',
+        )
+        require(r['skill_in_request'] == with_skill, 'skill exposure mismatch')
         msg, reason, usage = decode_response(store.get(r['response_ref']))
         require((msg, reason, usage) == (r['message'], r['finish_reason'], r['usage']), 'response drift')
         gen = json.loads(store.get(r['generation_ref']))
@@ -206,19 +220,7 @@ def reconcile(store, trace, task, skill):
             )
             require(row['before'] == tree, 'writable state changed outside recorded step')
             tree = row['after']
-            require(
-                checked_tree(store, tree)['work/input.xlsx']['ref']['sha256'] == task['input_sha256'],
-                'input changed during execution',
-            )
-            raw = json.loads(store.get(row['raw_output_ref']))
-            full = (store.get(raw['stdout']) + store.get(raw['stderr'])).decode(errors='replace')
-            expected = ('[truncated to last 6000 chars]\n' if len(full) > 6000 else '') + full[-6000:]
-            expected += f'\n[exit {row["exit_code"]}]'
-            require(
-                row['truncated'] == (len(full) > 6000)
-                and store.get(row['tool_result_ref']).decode() == expected,
-                'truncation mismatch',
-            )
+            expected = store.get(row['tool_result_ref']).decode()
             if i + 1 < len(reqs):
                 require(
                     row['delivered_in'] == reqs[i + 1]['request_id']
@@ -232,7 +234,45 @@ def reconcile(store, trace, task, skill):
                 )
             history.append(dict(role='tool', content=expected, tool_call_id=cid))
     require(seen == list(results), 'missing or reordered actions')
-    require(tree == read(path / 'final.json'), 'final snapshot mismatch')
+    require(tree == (read(path / 'final.json') if final_snapshot is None else final_snapshot),
+            'final snapshot mismatch')
+    return history, declarations, reqs, tools
+
+
+def reconcile(store, trace, task, skill):
+    path = store.root / 'evidence/runs' / trace['trace_id']
+    profile = read(store.root / 'profile.json')
+    with_skill = trace['arm'] == 'with'
+    require(trace['usage'] == ('injected' if with_skill else 'none'), 'usage mismatch')
+    system = skill_prompt(skill, profile['system']) if with_skill else profile['system']
+    history, declarations, reqs, tools = check_session(
+        store, trace['trace_id'], system, task['prompt'], profile['tools'], profile['limits'],
+        tool_source='sandbox', with_skill=with_skill,
+    )
+    require(len(reqs) == trace['requests'] and len(tools) == trace['tools'], 'summary count')
+    tree = read(path / 'initial.json')
+    require(
+        checked_tree(store, tree)['work/input.xlsx']['ref']['sha256']
+        == task['input_ref']['sha256']
+        == task['input_sha256'],
+        'unfrozen input',
+    )
+    store.get(task['input_ref'])
+    for row in tools:
+        tree = row['after']
+        require(
+            checked_tree(store, tree)['work/input.xlsx']['ref']['sha256'] == task['input_sha256'],
+            'input changed during execution',
+        )
+        raw = json.loads(store.get(row['raw_output_ref']))
+        full = (store.get(raw['stdout']) + store.get(raw['stderr'])).decode(errors='replace')
+        expected = ('[truncated to last 6000 chars]\n' if len(full) > 6000 else '') + full[-6000:]
+        expected += f'\n[exit {row["exit_code"]}]'
+        require(
+            row['truncated'] == (len(full) > 6000)
+            and store.get(row['tool_result_ref']).decode() == expected,
+            'truncation mismatch',
+        )
     artifact = json.loads(store.get(tree)).get('work/fixed.xlsx', {}).get('ref')
     require((store.get(artifact) if artifact else b'') == store.get(trace['output_ref']), 'artifact mismatch')
     require(trace['verdict'] == read(path / 'verification.json')['verdict'], 'verdict mismatch')

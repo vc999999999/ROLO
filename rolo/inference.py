@@ -1,4 +1,4 @@
-"""Local MLX adapter with an OpenAI-compatible SSE endpoint. No cloud credentials."""
+"""Local MLX and remote teachers behind a loopback SSE proxy."""
 
 from contextlib import contextmanager
 import gc
@@ -9,9 +9,11 @@ import re
 import threading
 import time
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .fetch import sha
+from .responses import completed, request_body, to_sse
 from .storage import canonical
 
 
@@ -102,11 +104,13 @@ def render_request(tokenizer, req, thinking=False):
 
 
 class LocalModel:
-    def __init__(self, spec, directory, thinking=False):
+    def __init__(self, spec, directory, thinking=False, *, session_seed=None, context_limit=8192):
         from mlx_lm import load
 
         self.name = spec['id']
         self.thinking = thinking
+        self.session_seed = session_seed
+        self.context_limit = context_limit
         for name, checksum in spec['sha256'].items():
             if sha(Path(directory) / name) != checksum:
                 raise ValueError(f'model hash mismatch {name}')
@@ -128,11 +132,12 @@ class LocalModel:
         rendered = render_request(self.tokenizer, req, thinking=self.thinking)
         ids = self.tokenizer.encode(rendered, add_special_tokens=False)
         limit = req['max_tokens']
-        if len(ids) + limit > 8192:
+        if len(ids) + limit > self.context_limit:
             raise ValueError('context budget')
         if turn == 1:
             self.attempt_index += 1
-        seed = 1729 + self.attempt_index * 100 + turn - 1
+        base = self.session_seed if self.session_seed is not None else 1729 + self.attempt_index * 100
+        seed = base + turn - 1
         mx.random.seed(seed)
         # Reuse only an exact prefix within a single attempt. The chat template
         # can change earlier assistant text, so matching by turn count is unsafe.
@@ -188,16 +193,53 @@ class LocalModel:
         return sse(self.name, turn, text, usage, last.finish_reason)
 
 
-class RemoteModel:
-    """OpenAI-compatible SSE client for remote teacher inference (e.g. vLLM on Colab)."""
+def stream_events(raw):
+    """Read the OpenAI-compatible SSE records, including usage-only chunks."""
+    frames = [s[5:].strip() for s in raw.splitlines() if s.startswith(b'data:')]
+    if not frames or frames.pop() != b'[DONE]':
+        raise ValueError('incomplete SSE')
+    for data in frames:
+        event = json.loads(data)
+        if 'error' in event:
+            raise ValueError('remote stream returned an error')
+        yield event
 
-    def __init__(self, model_id, base_url, api_key=None, timeout=360):
+
+def reported_model(raw):
+    names = {e['model'] for e in stream_events(raw) if e.get('model')}
+    if len(names) > 1:
+        raise ValueError('model changed within a response')
+    return next(iter(names), None)
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class RemoteModel:
+    """Use an explicit remote protocol. The Pi side always speaks chat-completion SSE."""
+
+    def __init__(self, model_id, base_url, api_key=None, timeout=360, *, expected_model=None,
+                 protocol='chat-completions-sse'):
         self.name = model_id
-        self.base_url = base_url.rstrip('/')
-        if self.base_url.endswith('/v1/chat/completions'):
-            self.base_url = self.base_url[: -len('/v1/chat/completions')]
-        elif self.base_url.endswith('/v1'):
-            self.base_url = self.base_url[:-3]
+        self.expected_model = expected_model
+        url = urlsplit(base_url)
+        if (not url.hostname or url.username is not None or url.query or url.fragment
+                or url.scheme not in ('http', 'https')):
+            raise ValueError('provide a base URL without credentials, query or fragment')
+        if url.scheme == 'http' and url.hostname not in ('127.0.0.1', 'localhost', '::1'):
+            raise ValueError('use HTTPS or a local loopback tunnel for remote inference')
+        self.url = base_url.rstrip('/')
+        self.protocol = protocol
+        suffix = {'responses': '/responses', 'chat-completions-sse': '/chat/completions'}[protocol]
+        if not self.url.endswith(suffix):
+            if self.url.endswith(('/responses', '/chat/completions')):
+                raise ValueError('endpoint path does not match protocol')
+            self.url += ('' if self.url.endswith('/v1') else '/v1') + suffix
+        self.history = []
+        self.upstream = None
+        self.opener = build_opener(_NoRedirect)
         self.api_key = api_key
         self.timeout = timeout
         self.generation = None
@@ -206,18 +248,41 @@ class RemoteModel:
         req_obj = json.loads(body)
         if req_obj['model'] != self.name or not req_obj.get('stream'):
             raise ValueError('unexpected deployment')
-        headers = {'Content-Type': 'application/json'}
+        if turn == 1:
+            self.history = []
+        self.upstream = None
+        if self.protocol == 'responses':
+            native = request_body(req_obj, self.history)
+            body = canonical(native)
+        headers = {'Content-Type': 'application/json', 'Accept': 'text/event-stream', 'Accept-Encoding': 'identity'}
         if self.api_key:
             headers['Authorization'] = f'Bearer {self.api_key}'
-        request = Request(f'{self.base_url}/v1/chat/completions', data=body, headers=headers, method='POST')
+        request = Request(self.url, data=body, headers=headers, method='POST')
         try:
-            with urlopen(request, timeout=self.timeout) as resp:
-                raw = resp.read()
+            with self.opener.open(request, timeout=self.timeout) as resp:
+                # A complete SSE terminal event is required before acting on the model's output.
+                raw = b''.join(resp)
         except HTTPError as exc:
-            detail = exc.read().decode(errors='replace')[:300]
-            raise RuntimeError(f'remote inference HTTP {exc.code}: {detail}') from exc
-        # Record remote metadata without fabricating token_ids/logprobs.
-        self.generation = dict(remote=True, endpoint=self.base_url, model=self.name, turn=turn)
+            # Never forward an error body, even on a private run. Report only known categories.
+            data = exc.read(65536).lower()
+            tags = ('unsupported_parameter', 'unsupported_value', 'invalid_request_error', 'invalid_api_key',
+                    'model_not_found', 'insufficient_quota', 'rate_limit_exceeded', 'permission_denied',
+                    'billing_hard_limit_reached', 'context_length_exceeded', 'organization must be verified',
+                    'codex', 'responses api', 'chat completions', 'max_output_tokens', 'reasoning.effort',
+                    'parallel_tool_calls', 'invalid_function_parameters', 'service_tier', 'store')
+            label = ', '.join(t for t in tags if t.encode() in data)
+            raise RuntimeError(f'remote inference HTTP {exc.code} {label}'.rstrip()) from None
+        if self.api_key and self.api_key.encode() in raw:
+            raise ValueError('credential echoed by remote inference')
+        if self.protocol == 'responses':
+            response = completed(raw)
+            self.upstream = (body, raw)
+            raw = to_sse(response, turn)
+            self.history = [*native['input'], *response['output']]
+        served = reported_model(raw)
+        if self.expected_model and served != self.expected_model:
+            raise ValueError('unexpected or missing response model')
+        self.generation = dict(remote=True, model=self.name, reported_model=served, turn=turn)
         return raw
 
 
