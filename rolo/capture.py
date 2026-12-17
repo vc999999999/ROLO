@@ -57,7 +57,7 @@ def decode_response(raw):
 class Capture:
     def __init__(
         self, store, directory, box, model, skill, *,
-        system=SYSTEM, tools=TOOLS, limits=LIMITS, tool_source='sandbox',
+        system=SYSTEM, tools=TOOLS, limits=None, tool_source='sandbox',
     ):
         self.store, self.path, self.box, self.model = store, directory, box, model
         self.skill = skill
@@ -67,8 +67,8 @@ class Capture:
         self.auth, self.local = secrets.token_hex(32), secrets.token_hex(32)
         self.requests, self.tools, self.visible = [], [], {}
         self.turn = 0
-        self.limits = dict(limits)
-        if getattr(model, 'thinking', False):
+        self.limits = dict(LIMITS if limits is None else limits)
+        if limits is None and getattr(model, 'thinking', False):
             self.limits['max_tokens'] = 2048
         self.started = time.monotonic()
 
@@ -161,7 +161,7 @@ class Capture:
         return raw
 
     def execute(self, call):
-        if len(self.tools) >= 16:
+        if len(self.tools) >= self.limits.get('max_tool_calls', 16):
             raise RuntimeError('tool budget')
         parent = self.requests[-1]
         calls = {x['id']: x['function'] for x in parent['message'].get('tool_calls', [])}

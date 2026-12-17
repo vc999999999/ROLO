@@ -38,6 +38,17 @@ const options = {
     if (cfg.routing_tools?.length) {
       body.tools = body.tools.filter(t => cfg.routing_tools.includes(t.function.name) === (turns === 0));
     }
+    // Keep Pi's original receipt intact. Only the outgoing model context is ablated.
+    const mask = cfg.observation_mask;
+    if (mask && turns + 1 >= mask.from_turn) {
+      let found = 0;
+      body.messages = body.messages.map(m => {
+        if (m.role !== "tool" || m.tool_call_id !== mask.call_id) return m;
+        found++;
+        return { ...m, content: "" };
+      });
+      if (found !== 1) throw new Error("Missing or ambiguous observation");
+    }
     return body;
   },
   finishTurn({ message, toolResults }) {

@@ -115,10 +115,14 @@ class LocalModel:
             if sha(Path(directory) / name) != checksum:
                 raise ValueError(f'model hash mismatch {name}')
         self.model, self.tokenizer = load(str(Path(directory).resolve()))
+        self.reset_cache()
+        self.attempt_index = -1
+
+    def reset_cache(self):
+        """Start an independent continuation, even if its first live request is turn N."""
         self.generation = None
         self.previous = []
         self.cache = None
-        self.attempt_index = -1
 
     def __call__(self, body, turn):
         from mlx_lm import stream_generate

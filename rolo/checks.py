@@ -71,8 +71,21 @@ def message_values(messages):
         yield dict(message, tool_calls=calls)
 
 
+def model_view(history, turn, mask):
+    """Independently reproduce the one permitted change to a branch's wire history."""
+    if not mask or turn < mask['from_turn']:
+        return history
+    positions = [i for i, m in enumerate(history)
+                 if m['role'] == 'tool' and m['tool_call_id'] == mask['call_id']]
+    require(len(positions) == 1, 'missing or ambiguous observation')
+    result = list(history)
+    i = positions[0]
+    result[i] = dict(result[i], content='')
+    return result
+
+
 def check_session(store, uid, system, prompt, definitions, limits, *, tool_source, with_skill=False,
-                  directory=None, final_snapshot=None):
+                  directory=None, final_snapshot=None, observation_mask=None):
     path = directory if directory is not None else store.root / 'evidence/runs' / uid
     reqs = lines(path / 'requests.jsonl')
     tools = lines(path / 'tools.jsonl') if (path / 'tools.jsonl').exists() else []
@@ -160,8 +173,9 @@ def check_session(store, uid, system, prompt, definitions, limits, *, tool_sourc
         if limits.get('router_only_first') and i == 0:
             available = [t for t in declarations if t['function']['name'] == 'load_skill']
             require(len(available) == 1, 'invalid routing tools')
+        visible_history = model_view(history, i + 1, observation_mask)
         require(
-            list(message_values(req['messages'])) == list(message_values(history)) and req['tools'] == available,
+            list(message_values(req['messages'])) == list(message_values(visible_history)) and req['tools'] == available,
             'physical prefix or tools changed',
         )
         require(r['skill_in_request'] == with_skill, 'skill exposure mismatch')
@@ -222,9 +236,13 @@ def check_session(store, uid, system, prompt, definitions, limits, *, tool_sourc
             tree = row['after']
             expected = store.get(row['tool_result_ref']).decode()
             if i + 1 < len(reqs):
+                visible = expected
+                if (observation_mask and cid == observation_mask['call_id']
+                        and i + 2 >= observation_mask['from_turn']):
+                    visible = ''
                 require(
                     row['delivered_in'] == reqs[i + 1]['request_id']
-                    and store.get(row['model_visible_output_ref']).decode() == expected,
+                    and store.get(row['model_visible_output_ref']).decode() == visible,
                     'feedback mismatch',
                 )
             else:
