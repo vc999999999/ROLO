@@ -1,0 +1,282 @@
+{
+  "schema": "rolo-example-trajectory/1",
+  "generator": "examples/generate.py via rolo.demo.run_session + rolo.checks hard checks",
+  "task": {
+    "task_id": "t09-region-quota",
+    "summary": "读三个区域配置，回答配额最大的区域名（4 轮，成功）。",
+    "prompt": "Use the read tool to inspect west.cfg, then east.cfg, then south.cfg, one per turn. Which region has the largest quota? Reply only with the region name.",
+    "expected_answer": "east-2",
+    "documents": {
+      "west.cfg": "region = west-1\nquota = 120\n",
+      "east.cfg": "region = east-2\nquota = 340\n",
+      "south.cfg": "region = south-3\nquota = 210\n"
+    }
+  },
+  "session": {
+    "model": "scripted-demo",
+    "system_prompt": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: west.cfg, east.cfg, south.cfg",
+    "tools": [
+      {
+        "name": "read",
+        "description": "Read a named document. You may read it again if necessary.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "limits": {
+      "max_tokens": 1024,
+      "max_turns": 4,
+      "max_tool_calls": 16,
+      "temperature": 0,
+      "top_k": 1,
+      "top_p": 1,
+      "context_window": 8192,
+      "timeout_ms": 840000
+    },
+    "turns": [
+      {
+        "turn": 1,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: west.cfg, east.cfg, south.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect west.cfg, then east.cfg, then south.cfg, one per turn. Which region has the largest quota? Reply only with the region name."
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_1_0",
+            "name": "read",
+            "arguments": {
+              "path": "west.cfg"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_1_0",
+            "exit_code": 0,
+            "output": "region = west-1\nquota = 120\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 2,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: west.cfg, east.cfg, south.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect west.cfg, then east.cfg, then south.cfg, one per turn. Which region has the largest quota? Reply only with the region name."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"west.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "region = west-1\nquota = 120\n",
+            "tool_call_id": "call_1_0"
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_2_0",
+            "name": "read",
+            "arguments": {
+              "path": "east.cfg"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_2_0",
+            "exit_code": 0,
+            "output": "region = east-2\nquota = 340\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 3,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: west.cfg, east.cfg, south.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect west.cfg, then east.cfg, then south.cfg, one per turn. Which region has the largest quota? Reply only with the region name."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"west.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "region = west-1\nquota = 120\n",
+            "tool_call_id": "call_1_0"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_2_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"east.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "region = east-2\nquota = 340\n",
+            "tool_call_id": "call_2_0"
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_3_0",
+            "name": "read",
+            "arguments": {
+              "path": "south.cfg"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_3_0",
+            "exit_code": 0,
+            "output": "region = south-3\nquota = 210\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 4,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: west.cfg, east.cfg, south.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect west.cfg, then east.cfg, then south.cfg, one per turn. Which region has the largest quota? Reply only with the region name."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"west.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "region = west-1\nquota = 120\n",
+            "tool_call_id": "call_1_0"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_2_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"east.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "region = east-2\nquota = 340\n",
+            "tool_call_id": "call_2_0"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_3_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"south.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "region = south-3\nquota = 210\n",
+            "tool_call_id": "call_3_0"
+          }
+        ],
+        "model_output": "east-2",
+        "tool_calls": [],
+        "tool_receipts": [],
+        "finish_reason": "stop"
+      }
+    ],
+    "final_answer": "east-2"
+  },
+  "hard_checks": {
+    "exact_answer": true
+  },
+  "passed": true,
+  "counts": {
+    "turns": 4,
+    "tool_calls": 3
+  }
+}

@@ -6,8 +6,8 @@ from pathlib import Path
 import stat
 
 from .checks import checked_tree, require
+from .manifest import verify_signature
 from .storage import Evidence, lines, read
-from .verify import verify_signature
 
 
 def restore(store, tree_ref, out):
@@ -99,7 +99,7 @@ def show(root, job_id, turn=None, out=None, step=None):
     )
 
 
-if __name__ == '__main__':
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('batch', type=Path)
     parser.add_argument('--key', type=Path, required=True)
@@ -107,7 +107,7 @@ if __name__ == '__main__':
     parser.add_argument('--turn', type=int, help='1-based model request')
     parser.add_argument('--restore', type=Path, help='new directory, requires --job and --step')
     parser.add_argument('--step', type=int, help='0 = initial state, k = after tool k')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if (args.step is None) != (args.restore is None):
         parser.error('--step and --restore must be supplied together')
     if not args.job and (args.turn is not None or args.restore):
@@ -116,3 +116,7 @@ if __name__ == '__main__':
     print(
         json.dumps(show(args.batch, args.job, args.turn, args.restore, args.step), ensure_ascii=False, indent=2)
     )
+
+
+if __name__ == '__main__':
+    main()

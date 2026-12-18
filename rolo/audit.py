@@ -288,8 +288,12 @@ def audit(root):
     print(json.dumps(report, indent=2))
 
 
-if __name__ == '__main__':
+def main(argv=None):
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('batch', type=Path)
-    audit(parser.parse_args().batch)
+    audit(parser.parse_args(argv).batch)
+
+
+if __name__ == '__main__':
+    main()

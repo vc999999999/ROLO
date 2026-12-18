@@ -54,15 +54,19 @@ def fetch(lock, root):
         list(pool.map(download, lock['sha256'].items()))
 
 
-if __name__ == '__main__':
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('role', choices=['teacher', 'student'])
     parser.add_argument('--lock', type=Path, default=CONFIG / 'models.lock.json')
     parser.add_argument('--out', type=Path)
     parser.add_argument('--tokenizer-only', action='store_true', help='skip weights for local tests')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     spec = json.loads(args.lock.read_text())[args.role]
     if args.role == 'student' or args.tokenizer_only:
         # Only live collection needs teacher weights. Student weights are never used.
         spec['sha256'] = {k: v for k, v in spec['sha256'].items() if 'safetensors' not in k}
     fetch(spec, args.out or MODELS / args.role)
+
+
+if __name__ == '__main__':
+    main()

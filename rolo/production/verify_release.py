@@ -11,7 +11,10 @@ from zipfile import ZipFile
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
+from ..skillflux_config import load as load_skillflux
 from .examples import verify_case
+
+_SKILLFLUX = load_skillflux()
 
 
 def sha(data):
@@ -156,7 +159,7 @@ def verify(path, public_key, fingerprint):
             for row in lineage:
                 sample = samples_by_id[row["sample_id"]]
                 trace = sample["trace_id"]
-                url = f"https://skillflux.app/traces/{trace}/" if trace in trace_ids else None
+                url = _SKILLFLUX["trace_url"].format(trace_id=trace) if trace in trace_ids else None
                 require(
                     sample["split"] == "train" and row["trace_id"] == trace and row["trace_url"] == url,
                     "wrong trace link",

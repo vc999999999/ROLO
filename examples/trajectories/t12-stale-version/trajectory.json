@@ -1,0 +1,124 @@
+{
+  "schema": "rolo-example-trajectory/1",
+  "generator": "examples/generate.py via rolo.demo.run_session + rolo.checks hard checks",
+  "task": {
+    "task_id": "t12-stale-version",
+    "summary": "scripted 模型读错文档：读了归档配置而不是 current.cfg，答了过期版本（2 轮，失败）。",
+    "prompt": "Use the read tool to inspect current.cfg. Which version is configured there? Reply only with the version number.",
+    "expected_answer": "2.0.1",
+    "documents": {
+      "current.cfg": "name = harbor-sync\nversion = 2.0.1\n",
+      "archive.cfg": "name = harbor-sync\nversion = 1.2.0\nretired = true\n"
+    }
+  },
+  "session": {
+    "model": "scripted-demo",
+    "system_prompt": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: current.cfg, archive.cfg",
+    "tools": [
+      {
+        "name": "read",
+        "description": "Read a named document. You may read it again if necessary.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "limits": {
+      "max_tokens": 1024,
+      "max_turns": 2,
+      "max_tool_calls": 16,
+      "temperature": 0,
+      "top_k": 1,
+      "top_p": 1,
+      "context_window": 8192,
+      "timeout_ms": 840000
+    },
+    "turns": [
+      {
+        "turn": 1,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: current.cfg, archive.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect current.cfg. Which version is configured there? Reply only with the version number."
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_1_0",
+            "name": "read",
+            "arguments": {
+              "path": "archive.cfg"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_1_0",
+            "exit_code": 0,
+            "output": "name = harbor-sync\nversion = 1.2.0\nretired = true\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 2,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: current.cfg, archive.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect current.cfg. Which version is configured there? Reply only with the version number."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"archive.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "name = harbor-sync\nversion = 1.2.0\nretired = true\n",
+            "tool_call_id": "call_1_0"
+          }
+        ],
+        "model_output": "1.2.0",
+        "tool_calls": [],
+        "tool_receipts": [],
+        "finish_reason": "stop"
+      }
+    ],
+    "final_answer": "1.2.0"
+  },
+  "hard_checks": {
+    "exact_answer": false
+  },
+  "passed": false,
+  "counts": {
+    "turns": 2,
+    "tool_calls": 1
+  }
+}

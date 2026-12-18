@@ -1,0 +1,123 @@
+{
+  "schema": "rolo-example-trajectory/1",
+  "generator": "examples/generate.py via rolo.demo.run_session + rolo.checks hard checks",
+  "task": {
+    "task_id": "t11-build-status",
+    "summary": "读构建日志回答构建状态（2 轮，成功）。",
+    "prompt": "Use the read tool to inspect build.log. What is the build status? Reply only with the status word.",
+    "expected_answer": "green",
+    "documents": {
+      "build.log": "build = 4821\nstatus = green\nduration_seconds = 214\n"
+    }
+  },
+  "session": {
+    "model": "scripted-demo",
+    "system_prompt": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: build.log",
+    "tools": [
+      {
+        "name": "read",
+        "description": "Read a named document. You may read it again if necessary.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "limits": {
+      "max_tokens": 1024,
+      "max_turns": 2,
+      "max_tool_calls": 16,
+      "temperature": 0,
+      "top_k": 1,
+      "top_p": 1,
+      "context_window": 8192,
+      "timeout_ms": 840000
+    },
+    "turns": [
+      {
+        "turn": 1,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: build.log"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect build.log. What is the build status? Reply only with the status word."
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_1_0",
+            "name": "read",
+            "arguments": {
+              "path": "build.log"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_1_0",
+            "exit_code": 0,
+            "output": "build = 4821\nstatus = green\nduration_seconds = 214\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 2,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: build.log"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect build.log. What is the build status? Reply only with the status word."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"build.log\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "build = 4821\nstatus = green\nduration_seconds = 214\n",
+            "tool_call_id": "call_1_0"
+          }
+        ],
+        "model_output": "green",
+        "tool_calls": [],
+        "tool_receipts": [],
+        "finish_reason": "stop"
+      }
+    ],
+    "final_answer": "green"
+  },
+  "hard_checks": {
+    "exact_answer": true
+  },
+  "passed": true,
+  "counts": {
+    "turns": 2,
+    "tool_calls": 1
+  }
+}

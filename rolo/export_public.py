@@ -11,6 +11,7 @@ import time
 from . import CONFIG, ROOT
 from .checks import require
 from .fetch import sha
+from .skillflux_config import load as load_skillflux
 from .storage import canonical, lines, read
 from .tasks import task as make_task
 
@@ -174,9 +175,10 @@ def export_public(batch, out_dir, *, slug='ledger-formula-repair', version='0.1.
 
     batch_profile = read(batch / 'profile.json')
     lock = read(CONFIG / 'models.lock.json')['student']
-    base_model = 'Qwen/Qwen3-4B-Instruct-2507'
+    skillflux = load_skillflux()
+    base_model = skillflux['base_model']
     base_revision = None
-    profile_id = 'qwen3-4b-lora'
+    profile_id = skillflux['profile_id']
     profile_dir = out_dir / 'profiles' / profile_id
     profile_dir.mkdir(parents=True)
     profile_json = {
@@ -340,7 +342,7 @@ def export_public(batch, out_dir, *, slug='ledger-formula-repair', version='0.1.
     return manifest
 
 
-if __name__ == '__main__':
+def main(argv=None):
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('batch', type=Path, help='audited private batch directory')
@@ -348,6 +350,10 @@ if __name__ == '__main__':
     parser.add_argument('--slug', default='ledger-formula-repair')
     parser.add_argument('--version', default='0.1.0')
     parser.add_argument('--allow-fixture', action='store_true')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     result = export_public(args.batch, args.out, slug=args.slug, version=args.version, allow_fixture=args.allow_fixture)
     print(json.dumps({'slug': result['slug'], 'version': result['version'], 'files': len(result['files'])}))
+
+
+if __name__ == '__main__':
+    main()

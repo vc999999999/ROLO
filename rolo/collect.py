@@ -277,7 +277,7 @@ def collect(root, previous=None, *, remote_url=None, remote_model=None, remote_k
     write(root / 'collected.json', dict(finished_ns=time.time_ns(), attempts=len(lines(root / 'traces.jsonl'))))
 
 
-if __name__ == '__main__':
+def main(argv=None):
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('out', type=Path, help='new private run directory')
@@ -288,7 +288,7 @@ if __name__ == '__main__':
     parser.add_argument('--repetitions', type=int, default=1, help='paired attempts per task')
     parser.add_argument('--allow-loops', action='store_true', help='allow Python loops to build Excel formulas')
     parser.add_argument('--thinking', action='store_true', help='enable teacher thinking mode for local MLX')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     collect(
         args.out,
         args.retry_batch,
@@ -299,3 +299,7 @@ if __name__ == '__main__':
         allow_loops=args.allow_loops,
         thinking=args.thinking,
     )
+
+
+if __name__ == '__main__':
+    main()

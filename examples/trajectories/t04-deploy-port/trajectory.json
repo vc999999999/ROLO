@@ -1,0 +1,193 @@
+{
+  "schema": "rolo-example-trajectory/1",
+  "generator": "examples/generate.py via rolo.demo.run_session + rolo.checks hard checks",
+  "task": {
+    "task_id": "t04-deploy-port",
+    "summary": "先读部署配置再读路由表，回答监听端口（3 轮，成功）。",
+    "prompt": "Use the read tool to inspect deploy.cfg first and routes.cfg second, one per turn. Which port does ember-queue listen on? Reply only with the port number.",
+    "expected_answer": "9310",
+    "documents": {
+      "deploy.cfg": "service = ember-queue\nport = 9310\nreplicas = 2\n",
+      "routes.cfg": "route = /ingest -> ember-queue\nroute = /status -> ember-queue\n"
+    }
+  },
+  "session": {
+    "model": "scripted-demo",
+    "system_prompt": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: deploy.cfg, routes.cfg",
+    "tools": [
+      {
+        "name": "read",
+        "description": "Read a named document. You may read it again if necessary.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "limits": {
+      "max_tokens": 1024,
+      "max_turns": 3,
+      "max_tool_calls": 16,
+      "temperature": 0,
+      "top_k": 1,
+      "top_p": 1,
+      "context_window": 8192,
+      "timeout_ms": 840000
+    },
+    "turns": [
+      {
+        "turn": 1,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: deploy.cfg, routes.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect deploy.cfg first and routes.cfg second, one per turn. Which port does ember-queue listen on? Reply only with the port number."
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_1_0",
+            "name": "read",
+            "arguments": {
+              "path": "deploy.cfg"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_1_0",
+            "exit_code": 0,
+            "output": "service = ember-queue\nport = 9310\nreplicas = 2\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 2,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: deploy.cfg, routes.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect deploy.cfg first and routes.cfg second, one per turn. Which port does ember-queue listen on? Reply only with the port number."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"deploy.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "service = ember-queue\nport = 9310\nreplicas = 2\n",
+            "tool_call_id": "call_1_0"
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_2_0",
+            "name": "read",
+            "arguments": {
+              "path": "routes.cfg"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_2_0",
+            "exit_code": 0,
+            "output": "route = /ingest -> ember-queue\nroute = /status -> ember-queue\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 3,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: deploy.cfg, routes.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect deploy.cfg first and routes.cfg second, one per turn. Which port does ember-queue listen on? Reply only with the port number."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"deploy.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "service = ember-queue\nport = 9310\nreplicas = 2\n",
+            "tool_call_id": "call_1_0"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_2_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"routes.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "route = /ingest -> ember-queue\nroute = /status -> ember-queue\n",
+            "tool_call_id": "call_2_0"
+          }
+        ],
+        "model_output": "9310",
+        "tool_calls": [],
+        "tool_receipts": [],
+        "finish_reason": "stop"
+      }
+    ],
+    "final_answer": "9310"
+  },
+  "hard_checks": {
+    "exact_answer": true
+  },
+  "passed": true,
+  "counts": {
+    "turns": 3,
+    "tool_calls": 2
+  }
+}

@@ -1,0 +1,128 @@
+[
+  {
+    "task_id": "t01-service-version",
+    "summary": "读一份服务配置回答版本号（2 轮，成功）。",
+    "turns": 2,
+    "tool_calls": 1,
+    "passed": true,
+    "final_answer": "2.4.1",
+    "expected_answer": "2.4.1"
+  },
+  {
+    "task_id": "t02-license-lookup",
+    "summary": "读 package.json 查 license 字段（2 轮，成功）。",
+    "turns": 2,
+    "tool_calls": 1,
+    "passed": true,
+    "final_answer": "Apache-2.0",
+    "expected_answer": "Apache-2.0"
+  },
+  {
+    "task_id": "t03-order-total",
+    "summary": "读订单 CSV 并对数量列求和（2 轮，成功）。",
+    "turns": 2,
+    "tool_calls": 1,
+    "passed": true,
+    "final_answer": "20",
+    "expected_answer": "20"
+  },
+  {
+    "task_id": "t04-deploy-port",
+    "summary": "先读部署配置再读路由表，回答监听端口（3 轮，成功）。",
+    "turns": 3,
+    "tool_calls": 2,
+    "passed": true,
+    "final_answer": "9310",
+    "expected_answer": "9310"
+  },
+  {
+    "task_id": "t05-config-diff",
+    "summary": "对比两个节点配置，找出唯一差异项在 node-b 的取值（3 轮，成功）。",
+    "turns": 3,
+    "tool_calls": 2,
+    "passed": true,
+    "final_answer": "512",
+    "expected_answer": "512"
+  },
+  {
+    "task_id": "t06-retry-budget",
+    "summary": "读两份配置并计算 max_retries × retry_window_seconds（3 轮，成功）。",
+    "turns": 3,
+    "tool_calls": 2,
+    "passed": true,
+    "final_answer": "60",
+    "expected_answer": "60"
+  },
+  {
+    "task_id": "t07-service-owner",
+    "summary": "读 owners.json 查某个服务的负责团队（2 轮，成功）。",
+    "turns": 2,
+    "tool_calls": 1,
+    "passed": true,
+    "final_answer": "north-platform",
+    "expected_answer": "north-platform"
+  },
+  {
+    "task_id": "t08-missing-plan",
+    "summary": "第一次 read 命中不存在的文档（exit 1），改读备用文档后答对（3 轮，成功，含失败工具调用）。",
+    "turns": 3,
+    "tool_calls": 2,
+    "passed": true,
+    "final_answer": "2026-07-14",
+    "expected_answer": "2026-07-14"
+  },
+  {
+    "task_id": "t09-region-quota",
+    "summary": "读三个区域配置，回答配额最大的区域名（4 轮，成功）。",
+    "turns": 4,
+    "tool_calls": 3,
+    "passed": true,
+    "final_answer": "east-2",
+    "expected_answer": "east-2"
+  },
+  {
+    "task_id": "t10-threshold-check",
+    "summary": "读上限配置与用量日志，判断是否超限（3 轮，成功）。",
+    "turns": 3,
+    "tool_calls": 2,
+    "passed": true,
+    "final_answer": "yes",
+    "expected_answer": "yes"
+  },
+  {
+    "task_id": "t11-build-status",
+    "summary": "读构建日志回答构建状态（2 轮，成功）。",
+    "turns": 2,
+    "tool_calls": 1,
+    "passed": true,
+    "final_answer": "green",
+    "expected_answer": "green"
+  },
+  {
+    "task_id": "t12-stale-version",
+    "summary": "scripted 模型读错文档：读了归档配置而不是 current.cfg，答了过期版本（2 轮，失败）。",
+    "turns": 2,
+    "tool_calls": 1,
+    "passed": false,
+    "final_answer": "1.2.0",
+    "expected_answer": "2.0.1"
+  },
+  {
+    "task_id": "t13-license-not-found",
+    "summary": "只读了 readme 和 notes，两份都没有 license 字段，答 unknown（3 轮，失败）。",
+    "turns": 3,
+    "tool_calls": 2,
+    "passed": false,
+    "final_answer": "unknown",
+    "expected_answer": "BSD-3-Clause"
+  },
+  {
+    "task_id": "t14-sum-slip",
+    "summary": "scripted 求和只算了第一行就停（模拟计算失误），总数答错（2 轮，失败）。",
+    "turns": 2,
+    "tool_calls": 1,
+    "passed": false,
+    "final_answer": "3",
+    "expected_answer": "16"
+  }
+]

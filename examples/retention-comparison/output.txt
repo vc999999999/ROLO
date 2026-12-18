@@ -1,0 +1,52 @@
+ROLO demo · 本地 mock 工具轨迹与回执屏蔽对照（零 Docker / 零权重 / 零 Node / 零网络）
+
+== 任务 config-version ==
+① 任务与轨迹摘要（source 原始运行）
+  问题: Use the read tool to inspect app.cfg first and notes.txt second, one per turn. Which version is configured in app.cfg? Reply only with the version number.
+  文档: app.cfg, notes.txt
+  第1轮 可见回执: 无 | 动作: read(app.cfg)
+  第2轮 可见回执: app.cfg(58 字符) | 动作: read(notes.txt)
+  第3轮 可见回执: app.cfg(58 字符), notes.txt(58 字符) | 动作: answer: 3.7.2
+② 硬判分（check_session 会话核对 + exact_answer）
+  source  exact_answer: 通过 | 期望 '3.7.2' 实际 '3.7.2'
+  full    exact_answer: 通过 | 期望 '3.7.2' 实际 '3.7.2'
+  drop    exact_answer: 失败 | 期望 '3.7.2' 实际 'unknown'
+  control exact_answer: 通过 | 期望 '3.7.2' 实际 '3.7.2'
+③ 回执屏蔽对照（第3轮分叉，目标 app.cfg 回执，对照 notes.txt 回执，净减少 61 token，长度差 0）
+  条件      被遮回执          模型答案      exact_answer
+  full      无                3.7.2         通过
+  drop      app.cfg           unknown       失败
+  control   notes.txt         3.7.2         通过
+  outcome: only_target_drop_failed
+  解释: 遮掉目标回执后模型答错，而遮掉等长的无关回执仍能答对：关键信息确实由目标回执携带，失败不能归因于输入变短或位置变化。
+
+== 任务 license-check ==
+① 任务与轨迹摘要（source 原始运行）
+  问题: Use the read tool to inspect changelog.txt, then readme.txt, then manifest.json, one per turn. Which license does manifest.json declare? Reply only with the license identifier.
+  文档: changelog.txt, readme.txt, manifest.json
+  第1轮 可见回执: 无 | 动作: read(changelog.txt)
+  第2轮 可见回执: changelog.txt(57 字符) | 动作: read(readme.txt)
+  第3轮 可见回执: changelog.txt(57 字符), readme.txt(57 字符) | 动作: read(manifest.json)
+  第4轮 可见回执: changelog.txt(57 字符), readme.txt(57 字符), manifest.json(45 字符) | 动作: answer: MIT
+② 硬判分（check_session 会话核对 + exact_answer）
+  source  exact_answer: 通过 | 期望 'MIT' 实际 'MIT'
+  full    exact_answer: 通过 | 期望 'MIT' 实际 'MIT'
+  drop    exact_answer: 通过 | 期望 'MIT' 实际 'MIT'
+  control exact_answer: 通过 | 期望 'MIT' 实际 'MIT'
+③ 回执屏蔽对照（第4轮分叉，目标 changelog.txt 回执，对照 readme.txt 回执，净减少 60 token，长度差 0）
+  条件      被遮回执          模型答案      exact_answer
+  full      无                MIT           通过
+  drop      changelog.txt     MIT           通过
+  control   readme.txt        MIT           通过
+  outcome: passed_after_drop
+  解释: 三种条件都通过：被遮的回执不含答案所需信息，关键信息在另一条仍然可见的回执里。这说明遮回执本身不必然导致失败，失败要归因到具体信息。
+
+汇总: 2 个任务, 6 个分支, 13 次新推理, 15 次前缀回放
+产物路径:
+  artifacts/example-capture-text/demo_report.json
+  artifacts/example-capture-text/summary.json
+  artifacts/example-capture-text/comparisons.jsonl
+  artifacts/example-capture-text/turns.jsonl
+  artifacts/example-capture-text/settings.json
+  artifacts/example-capture-text/tasks.json
+  证据目录: artifacts/example-capture-text/evidence/runs

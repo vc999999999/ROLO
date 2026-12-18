@@ -1,0 +1,193 @@
+{
+  "schema": "rolo-example-trajectory/1",
+  "generator": "examples/generate.py via rolo.demo.run_session + rolo.checks hard checks",
+  "task": {
+    "task_id": "t06-retry-budget",
+    "summary": "读两份配置并计算 max_retries × retry_window_seconds（3 轮，成功）。",
+    "prompt": "Use the read tool to inspect policy.cfg first and timing.cfg second, one per turn. What is max_retries multiplied by retry_window_seconds? Reply only with the number.",
+    "expected_answer": "60",
+    "documents": {
+      "policy.cfg": "max_retries = 4\njitter = on\n",
+      "timing.cfg": "retry_window_seconds = 15\nheartbeat_seconds = 5\n"
+    }
+  },
+  "session": {
+    "model": "scripted-demo",
+    "system_prompt": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: policy.cfg, timing.cfg",
+    "tools": [
+      {
+        "name": "read",
+        "description": "Read a named document. You may read it again if necessary.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "limits": {
+      "max_tokens": 1024,
+      "max_turns": 3,
+      "max_tool_calls": 16,
+      "temperature": 0,
+      "top_k": 1,
+      "top_p": 1,
+      "context_window": 8192,
+      "timeout_ms": 840000
+    },
+    "turns": [
+      {
+        "turn": 1,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: policy.cfg, timing.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect policy.cfg first and timing.cfg second, one per turn. What is max_retries multiplied by retry_window_seconds? Reply only with the number."
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_1_0",
+            "name": "read",
+            "arguments": {
+              "path": "policy.cfg"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_1_0",
+            "exit_code": 0,
+            "output": "max_retries = 4\njitter = on\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 2,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: policy.cfg, timing.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect policy.cfg first and timing.cfg second, one per turn. What is max_retries multiplied by retry_window_seconds? Reply only with the number."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"policy.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "max_retries = 4\njitter = on\n",
+            "tool_call_id": "call_1_0"
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_2_0",
+            "name": "read",
+            "arguments": {
+              "path": "timing.cfg"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_2_0",
+            "exit_code": 0,
+            "output": "retry_window_seconds = 15\nheartbeat_seconds = 5\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 3,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: policy.cfg, timing.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect policy.cfg first and timing.cfg second, one per turn. What is max_retries multiplied by retry_window_seconds? Reply only with the number."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"policy.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "max_retries = 4\njitter = on\n",
+            "tool_call_id": "call_1_0"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_2_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"timing.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "retry_window_seconds = 15\nheartbeat_seconds = 5\n",
+            "tool_call_id": "call_2_0"
+          }
+        ],
+        "model_output": "60",
+        "tool_calls": [],
+        "tool_receipts": [],
+        "finish_reason": "stop"
+      }
+    ],
+    "final_answer": "60"
+  },
+  "hard_checks": {
+    "exact_answer": true
+  },
+  "passed": true,
+  "counts": {
+    "turns": 3,
+    "tool_calls": 2
+  }
+}

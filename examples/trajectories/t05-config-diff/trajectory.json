@@ -1,0 +1,193 @@
+{
+  "schema": "rolo-example-trajectory/1",
+  "generator": "examples/generate.py via rolo.demo.run_session + rolo.checks hard checks",
+  "task": {
+    "task_id": "t05-config-diff",
+    "summary": "对比两个节点配置，找出唯一差异项在 node-b 的取值（3 轮，成功）。",
+    "prompt": "Use the read tool to inspect node-a.cfg first and node-b.cfg second, one per turn. Exactly one setting differs. What is its value in node-b.cfg? Reply only with that value.",
+    "expected_answer": "512",
+    "documents": {
+      "node-a.cfg": "mode = active\ncache_ttl = 256\nworkers = 4\n",
+      "node-b.cfg": "mode = active\ncache_ttl = 512\nworkers = 4\n"
+    }
+  },
+  "session": {
+    "model": "scripted-demo",
+    "system_prompt": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: node-a.cfg, node-b.cfg",
+    "tools": [
+      {
+        "name": "read",
+        "description": "Read a named document. You may read it again if necessary.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "limits": {
+      "max_tokens": 1024,
+      "max_turns": 3,
+      "max_tool_calls": 16,
+      "temperature": 0,
+      "top_k": 1,
+      "top_p": 1,
+      "context_window": 8192,
+      "timeout_ms": 840000
+    },
+    "turns": [
+      {
+        "turn": 1,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: node-a.cfg, node-b.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect node-a.cfg first and node-b.cfg second, one per turn. Exactly one setting differs. What is its value in node-b.cfg? Reply only with that value."
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_1_0",
+            "name": "read",
+            "arguments": {
+              "path": "node-a.cfg"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_1_0",
+            "exit_code": 0,
+            "output": "mode = active\ncache_ttl = 256\nworkers = 4\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 2,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: node-a.cfg, node-b.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect node-a.cfg first and node-b.cfg second, one per turn. Exactly one setting differs. What is its value in node-b.cfg? Reply only with that value."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"node-a.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "mode = active\ncache_ttl = 256\nworkers = 4\n",
+            "tool_call_id": "call_1_0"
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_2_0",
+            "name": "read",
+            "arguments": {
+              "path": "node-b.cfg"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_2_0",
+            "exit_code": 0,
+            "output": "mode = active\ncache_ttl = 512\nworkers = 4\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 3,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: node-a.cfg, node-b.cfg"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect node-a.cfg first and node-b.cfg second, one per turn. Exactly one setting differs. What is its value in node-b.cfg? Reply only with that value."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"node-a.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "mode = active\ncache_ttl = 256\nworkers = 4\n",
+            "tool_call_id": "call_1_0"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_2_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"node-b.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "mode = active\ncache_ttl = 512\nworkers = 4\n",
+            "tool_call_id": "call_2_0"
+          }
+        ],
+        "model_output": "512",
+        "tool_calls": [],
+        "tool_receipts": [],
+        "finish_reason": "stop"
+      }
+    ],
+    "final_answer": "512"
+  },
+  "hard_checks": {
+    "exact_answer": true
+  },
+  "passed": true,
+  "counts": {
+    "turns": 3,
+    "tool_calls": 2
+  }
+}

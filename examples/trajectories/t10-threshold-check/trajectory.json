@@ -1,0 +1,193 @@
+{
+  "schema": "rolo-example-trajectory/1",
+  "generator": "examples/generate.py via rolo.demo.run_session + rolo.checks hard checks",
+  "task": {
+    "task_id": "t10-threshold-check",
+    "summary": "读上限配置与用量日志，判断是否超限（3 轮，成功）。",
+    "prompt": "Use the read tool to inspect limits.cfg first and usage.log second, one per turn. Does the used value exceed the limit? Reply only with yes or no.",
+    "expected_answer": "yes",
+    "documents": {
+      "limits.cfg": "metric = open_sessions\nlimit = 500\n",
+      "usage.log": "metric = open_sessions\nused = 612\nsampled_at = 2026-06-30T09:00\n"
+    }
+  },
+  "session": {
+    "model": "scripted-demo",
+    "system_prompt": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: limits.cfg, usage.log",
+    "tools": [
+      {
+        "name": "read",
+        "description": "Read a named document. You may read it again if necessary.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "limits": {
+      "max_tokens": 1024,
+      "max_turns": 3,
+      "max_tool_calls": 16,
+      "temperature": 0,
+      "top_k": 1,
+      "top_p": 1,
+      "context_window": 8192,
+      "timeout_ms": 840000
+    },
+    "turns": [
+      {
+        "turn": 1,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: limits.cfg, usage.log"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect limits.cfg first and usage.log second, one per turn. Does the used value exceed the limit? Reply only with yes or no."
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_1_0",
+            "name": "read",
+            "arguments": {
+              "path": "limits.cfg"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_1_0",
+            "exit_code": 0,
+            "output": "metric = open_sessions\nlimit = 500\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 2,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: limits.cfg, usage.log"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect limits.cfg first and usage.log second, one per turn. Does the used value exceed the limit? Reply only with yes or no."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"limits.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "metric = open_sessions\nlimit = 500\n",
+            "tool_call_id": "call_1_0"
+          }
+        ],
+        "model_output": "",
+        "tool_calls": [
+          {
+            "call_id": "call_2_0",
+            "name": "read",
+            "arguments": {
+              "path": "usage.log"
+            }
+          }
+        ],
+        "tool_receipts": [
+          {
+            "call_id": "call_2_0",
+            "exit_code": 0,
+            "output": "metric = open_sessions\nused = 612\nsampled_at = 2026-06-30T09:00\n"
+          }
+        ],
+        "finish_reason": "tool_calls"
+      },
+      {
+        "turn": 3,
+        "model_input_messages": [
+          {
+            "role": "system",
+            "content": "Use the read tool to find evidence for the question. Read one document per turn. If a result is missing you may read it again. When ready, reply with only the exact answer. Available document names: limits.cfg, usage.log"
+          },
+          {
+            "role": "user",
+            "content": "Use the read tool to inspect limits.cfg first and usage.log second, one per turn. Does the used value exceed the limit? Reply only with yes or no."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"limits.cfg\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "metric = open_sessions\nlimit = 500\n",
+            "tool_call_id": "call_1_0"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_2_0",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"usage.log\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "metric = open_sessions\nused = 612\nsampled_at = 2026-06-30T09:00\n",
+            "tool_call_id": "call_2_0"
+          }
+        ],
+        "model_output": "yes",
+        "tool_calls": [],
+        "tool_receipts": [],
+        "finish_reason": "stop"
+      }
+    ],
+    "final_answer": "yes"
+  },
+  "hard_checks": {
+    "exact_answer": true
+  },
+  "passed": true,
+  "counts": {
+    "turns": 3,
+    "tool_calls": 2
+  }
+}

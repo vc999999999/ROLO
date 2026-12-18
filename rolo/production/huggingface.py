@@ -7,8 +7,11 @@ from zipfile import ZipFile
 import yaml
 
 from ..checks import require
+from ..skillflux_config import load as load_skillflux
 from ..storage import canonical, digest
 from .privacy import check_text
+
+_SKILLFLUX = load_skillflux()
 
 
 def mirror(archive, destination):
@@ -109,7 +112,7 @@ def mirror(archive, destination):
                 "The case contains original inputs, deliverables, tools, supervision, checks and attribution. "
                 "The routing step, guide contents and private reasoning are excluded. Treat all generated files "
                 "as untrusted. Replay does not measure the benefit of the guide.",
-                f"Version {version} · [SkillFlux](https://skillflux.app/datasets/{slug}/{version}/) · "
+                f"Version {version} · [SkillFlux]({_SKILLFLUX['dataset_url'].format(slug=slug, version=version)}) · "
                 f"Skill [{origin['origin']['name']}]({origin['origin']['url']}) · {origin['origin']['license']}",
                 f"{origin['attribution']} · [CC BY 4.0]({origin['license_url']}). "
                 "Upstream rights are documented separately in licenses/upstream.txt.",

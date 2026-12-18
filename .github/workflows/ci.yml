@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Dev extra only: no MLX (Apple Silicon only), no Docker sandbox image,
+      # no Node/pi-agent packages. `rolo --help` must work in this environment.
+      - name: Install (dev extra, no MLX)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: rolo --help smoke test
+        run: rolo --help
+
+      # Pure offline unittest subset. The full suite additionally needs:
+      #   * Docker image rolo-p0:1 (+ rolo-batch:1) for rolo.sandbox.Box /
+      #     grade_many / production evaluate -- test_p0.SandboxTests,
+      #     test_delivery bundle/remote tests, all of test_public_export and
+      #     test_production.PublicExercises;
+      #   * Node >= 22.19 with @earendil-works/pi-agent-core + pi-ai installed
+      #     (npm ci) for every Capture.run -- most test_retention cases,
+      #     test_memory external-plan collection, test_production_api
+      #     remote-capture/self-repaired-worker tests, and the test_p0
+      #     ProtocolTests that render through the real tokenizer/Pi;
+      #   * locally fetched tokenizer files under artifacts/models
+      #     (rolo.fetch) for test_p0 mask/wire-payload tests;
+      #   * MLX for the kv tests (they self-skip via find_spec when absent).
+      # Everything below runs without any of those; MLX/Docker-gated tests
+      # still self-skip inside test_retention, keeping the skip behaviour
+      # identical to a reader-only laptop.
+      - name: Offline unit tests (no Docker / MLX / Node)
+        working-directory: tests
+        run: |
+          python -m unittest -v \
+            test_p0.ProtocolTests.test_method_is_separate_from_workbook_grade \
+            test_p0.ProtocolTests.test_preview_only_contains_observed_cells \
+            test_p0.ProtocolTests.test_ambiguous_grades_block_comparison \
+            test_p0.ProtocolTests.test_overwritten_workbook_not_selected \
+            test_p0.ProtocolTests.test_invalid_tool_json \
+            test_p0.ProtocolTests.test_truncation_modes_tail_and_head_tail \
+            test_p0.ProtocolTests.test_model_adapters_gc_policy_and_vllm_local_model \
+            test_p0.ProtocolTests.test_static_residual \
+            test_p0.ProtocolTests.test_unstable_input_and_engine_failure \
+            test_delivery.DeliveryTests.test_escape_blocked \
+            test_delivery.DeliveryTests.test_changed_feedback_stops_replay \
+            test_production.ReleaseGuards \
+            test_production_api.ProductionAPI.test_sensitive_export_blocked_in_text_and_workbooks \
+            test_production_api.ProductionAPI.test_stream_and_identity \
+            test_production_api.ProductionAPI.test_configuration_and_subset \
+            test_production_api.ProductionAPI.test_expense_changes_reject_fixed_positions \
+            test_production_api.ProductionAPI.test_responses_requires_terminal_event \
+            test_production_api.ProductionAPI.test_transient_transport_retries_and_fatal_rejection \
+            test_memory.MemoryTests.test_plan_independent_key_and_matched_inputs \
+            test_memory.MemoryTests.test_scope_time_and_no_resurrection \
+            test_memory.MemoryTests.test_forbidden_write_cannot_be_relabelled_as_agent_skip \
+            test_memory.MemoryTests.test_late_recall_cannot_ground_a_prior_action \
+            test_memory.MemoryTests.test_retrospective_links_distinguish_visibility_from_use \
+            test_memory.MemoryTests.test_citation_amount_and_justified_deferral_are_separate \
+            test_memory.MemoryTests.test_manifest_rejects_wrong_protocol_or_changed_data \
+            test_memory.MemoryTests.test_memory_id_and_scope_are_host_bound \
+            test_retention.RetentionTests.test_bad_task_ids_and_no_silent_mask \
+            test_retention.RetentionTests.test_changed_token_interval_and_off_mode \
+            test_retention.RetentionTests.test_atomic_kv_group_reservation_prevents_partial_pairs \
+            test_retention.RetentionTests.test_snapshot_excludes_decode_and_padding_and_enforces_total_budget \
+            test_retention.RetentionTests.test_real_workspace_replayed_from_same_files

@@ -276,7 +276,7 @@ def seal(root, pubkey):
     return result
 
 
-if __name__ == '__main__':
+def main(argv=None):
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('batch', type=Path)
@@ -286,10 +286,14 @@ if __name__ == '__main__':
         '--seal', action='store_true', help='create a one-time key and seal after local collection'
     )
     group.add_argument('--regrade', action='store_true', help='also recompute all artifact verdicts in Docker')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.seal:
         result = seal(args.batch, args.key)
     else:
         verify_signature(args.batch, args.key)
         result = validate(args.batch, args.regrade)
     print(json.dumps(result))
+
+
+if __name__ == '__main__':
+    main()

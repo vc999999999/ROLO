@@ -28,10 +28,12 @@ from .review import fingerprint
 from .selftest import add_selftest
 from .verify_release import verify
 from .session import OPEN_PAGE, guides
+from ..skillflux_config import load as load_skillflux
 
 HERE = Path(__file__).resolve().parent
-PROFILE = "qwen3-4b-lora"
-CATALOG = "https://skillflux.app/data/v2/"
+_SKILLFLUX = load_skillflux()
+PROFILE = _SKILLFLUX["profile_id"]
+CATALOG = _SKILLFLUX["catalog_url"]
 LICENSE = "CC-BY-4.0"
 DEED = "https://creativecommons.org/licenses/by/4.0/"
 DEPS = ["transformers==5.27.1", "tokenizers==0.23.3", "torch==2.8.0", "numpy==2.5.5"]
@@ -41,53 +43,7 @@ def bi(en, zh):
     return dict(en=en, zh=zh)
 
 
-CARDS = {
-    "diagnosing-bugs": (
-        "python-debugging",
-        bi("Python · Reproduce a bug and verify the fix", "Python 排错 · 从复现到回归"),
-        bi("Regression debugging", "故障复现与修复"),
-        bi(
-            "Reproduce a failure in a small Python module, change the implementation and run the regression test again.",
-            "复现 Python 函数的错误，修改实现，再用同一份回归测试核对修复结果。",
-        ),
-    ),
-    "tdd": (
-        "python-test-first",
-        bi("Python · Write the failing test first", "Python 测试先行 · 从失败断言到实现"),
-        bi("Test-driven development", "测试驱动开发"),
-        bi(
-            "Write a test against an agreed interface. Observe the failure before implementing the function, then run the test again.",
-            "针对约定接口先写测试，确认测试在原始代码上失败，再实现函数并重新运行测试。",
-        ),
-    ),
-    "xlsx": (
-        "xlsx-live-formulas",
-        bi("Excel · Formulas that survive input changes", "Excel 公式修复 · 改动输入后重算"),
-        bi("Spreadsheet formula repair", "工作簿公式修复"),
-        bi(
-            "Edit a workbook with openpyxl. Check recalculated results on the original data and on changed inputs in LibreOffice Calc.",
-            "用 openpyxl 修复工作簿中的目标单元格。通过 LibreOffice Calc 分别对原始输入和变更后的输入重算。",
-        ),
-    ),
-    "frontend-design": (
-        "responsive-interface",
-        bi("Frontend · Responsive single-page designs", "前端设计 · 自适应单页"),
-        bi("Responsive layout", "响应式布局"),
-        bi(
-            "Build a self-contained HTML page. Check the requested copy, layout and behavior in Chromium at 375 and 1440 pixels.",
-            "根据设计要求生成独立 HTML 页面，在 375 和 1440 像素宽的 Chromium 窗口核对文案、布局和交互。",
-        ),
-    ),
-    "webapp-testing": (
-        "playwright-browser-checks",
-        bi("Playwright · Verify a browser interaction", "Playwright 浏览器实测 · 用截图核对交互"),
-        bi("Browser testing", "浏览器交互测试"),
-        bi(
-            "Interact with a local web page in Chromium, capture the resulting screen and transcribe the visible result. Check both independently.",
-            "用 Chromium 操作本地页面，保存最终截图并摘录可见结果。独立执行同一交互，分别核对图像和文字。",
-        ),
-    ),
-}
+CARDS = _SKILLFLUX["cards"]
 
 
 def clock(t):
@@ -294,7 +250,7 @@ def export_rows(batch, package, rows, source, review_id):
     previews = {row["trace_id"] for row in buckets["preview"]}
     for item in lineage:
         if item["trace_id"] in previews:
-            item["trace_url"] = f"https://skillflux.app/traces/{item['trace_id']}/"
+            item["trace_url"] = _SKILLFLUX["trace_url"].format(trace_id=item['trace_id'])
     ndjson(package / "evidence/lineage.jsonl", lineage)
     splits = {}
     for split in ("train", "validation", "preview"):
@@ -497,7 +453,7 @@ def describe(
     terms = source["license"]
     origin = f"https://github.com/{source['repo']}/tree/{source['revision']}/{source['root']}"
     citation = f"ROLO / SkillFlux, {slug} v{version}"
-    page = f"https://skillflux.app/datasets/{slug}/{version}/"
+    page = _SKILLFLUX["dataset_url"].format(slug=slug, version=version)
     summary = bi(
         f"Original data by ROLO / SkillFlux under CC BY 4.0. The upstream guide retains {terms}.",
         f"本批自制数据署名 ROLO / SkillFlux，按 CC BY 4.0 分发。上游指南保留 {terms} 许可。",

@@ -115,7 +115,7 @@ def grade(task, frozen, data):
     return result()
 
 
-if __name__ == '__main__':
+def main(argv=None):
     for line in sys.stdin:
         try:
             payload = json.loads(line)
@@ -124,3 +124,7 @@ if __name__ == '__main__':
         except Exception as e:
             report = dict(verdict='ungraded', checks=[], reason=f'{type(e).__name__}: {str(e)[:200]}')
         print(json.dumps(report, default=str, ensure_ascii=False), flush=True)
+
+
+if __name__ == '__main__':
+    main()
