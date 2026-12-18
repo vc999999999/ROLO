@@ -54,6 +54,7 @@ def add_reader(root):
         'storage.py',
         'capture.py',
         'inference.py',
+        'responses.py',
         'fetch.py',
         'sandbox.py',
     )
@@ -105,13 +106,19 @@ def seal(root, key, tokenizer_dir=None):
         with path.open('xb') as f:
             f.write(value)
     add_reader(root)
+    env = read(root / 'environment.json')
+    scope = (
+        'private memory evaluation only'
+        if env.get('external_plan')
+        else 'private synthetic memory evaluation only'
+    )
     sign_inventory(
         root,
         key,
         Ed25519PrivateKey.generate(),
         schema=SCHEMA,
         batch_id=root.name,
-        scope='private synthetic memory evaluation only',
+        scope=scope,
     )
     metrics = verify(root, key)
     with ZipFile(archive, 'x', compression=ZIP_DEFLATED, compresslevel=6) as z:

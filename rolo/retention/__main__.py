@@ -13,6 +13,21 @@ from .kv import MODES
 from .trial import collect, demo, settings, validate, verify
 
 
+def _parse_tolerance(raw):
+    try:
+        if '.' in raw:
+            value = float(raw)
+            if not 0.0 <= value < 1.0:
+                raise ValueError('fractional control tolerance must be in [0, 1)')
+            return value
+        value = int(raw)
+        if value < 0:
+            raise ValueError('control tolerance must be non-negative')
+        return value
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cmd = cli.add_subparsers(dest='action', required=True)
@@ -43,6 +58,12 @@ def main(argv=None):
     create.add_argument('--kv', choices=MODES, default='off')
     create.add_argument(
         '--kv-mib', type=int, default=256, help='hard cap on saved cache files across all tasks'
+    )
+    create.add_argument(
+        '--control-tolerance',
+        type=_parse_tolerance,
+        default=0,
+        help='max token difference (int, e.g. 8) or ratio in [0, 1) (e.g. 0.05) for pairing a control observation',
     )
     create.add_argument('--image', default=os.environ.get('ROLO_IMAGE', 'rolo-p0:1'))
     create.add_argument(
@@ -77,6 +98,7 @@ def main(argv=None):
         None,
         sweep=args.sweep,
         max_tokens=args.max_tokens,
+        control_tolerance=args.control_tolerance,
     )
     if args.dry_run:
         print(f'{len(tasks)} tasks, teacher={spec["id"]}, Docker={need_docker}, KV={args.kv}, no execution')

@@ -23,6 +23,7 @@ LIMITS = dict(
     max_consecutive_failures=3,
     timeout_ms=840000,
     context_window=12288,
+    truncation_mode="head_tail",
 )
 BASE = (
     "You are an offline agent working in a fresh directory. Use the tools to complete the user's request. "
@@ -118,18 +119,32 @@ def decode_files(files):
 
 
 class Workspace(Box):
-    def __init__(self, image, inputs, store, catalog=None, reminder=""):
-        super().__init__(image, inputs, store)
+    def __init__(
+        self,
+        image,
+        inputs,
+        store,
+        catalog=None,
+        reminder="",
+        *,
+        strict_snapshots=False,
+        truncation_mode="tail",
+    ):
+        super().__init__(
+            image, inputs, store, strict_snapshots=strict_snapshots, truncation_mode=truncation_mode
+        )
         self.catalog = catalog or {}
         self.reminder = reminder
         self.selected = None
 
     def install(self, files):
-        for name in files:
+        for name, data in files.items():
             require(
                 not PurePosixPath(name).is_absolute() and ".." not in PurePosixPath(name).parts,
                 "unsafe input",
             )
+            self._remember_blob(data)
+        self._last_snap = None
         docker(
             "exec",
             "-i",
@@ -156,7 +171,9 @@ class Workspace(Box):
         docker("rm", "-f", self.name)
 
     def snapshot(self):
-        return self.store.put(self.snapshot_files())
+        snap = self.store.put(self.snapshot_files())
+        self._last_snap = snap
+        return snap
 
     def call(self, call_id, name, args):
         if name in ("python", "playwright", "browser", "openpyxl"):
@@ -173,7 +190,8 @@ class Workspace(Box):
             return result, text
         if name not in self.catalog and name != "skip_skill":
             return super().call(call_id, name, args)
-        before = self.snapshot()
+        before = self._before_snapshot()
+        self._last_snap = None
         start = time.monotonic()
         chosen = "none" if name == "skip_skill" else name
         if not self.selected and chosen == "none":
@@ -275,7 +293,14 @@ def run(directory, task, model, image, catalog, seed, *, baseline=False, limits=
             policy=BATCH_POLICY,
         ),
     )
-    with Workspace(image, inputs, store, None if baseline else catalog, reminder) as box:
+    with Workspace(
+        image,
+        inputs,
+        store,
+        None if baseline else catalog,
+        reminder,
+        truncation_mode=limits.get("truncation_mode", "tail"),
+    ) as box:
         capture = Capture(store, directory, box, model, "", system=system, tools=tools, limits=limits)
         reqs, calls = capture.run(task)
         final = box.snapshot()

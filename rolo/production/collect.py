@@ -1,13 +1,15 @@
 """Collect a frozen queue using an explicitly selected remote teacher."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 from pathlib import Path
 import re
+import threading
 from urllib.parse import urlsplit
 
 from ..checks import require
-from ..inference import RemoteModel
+from ..inference import RemoteModel, is_fatal_remote_error
 from ..sandbox import docker, image_id
 from ..storage import canonical, digest, lines, read, write
 from .judge import effective_check
@@ -47,6 +49,29 @@ def main(argv=None):
     )
     parser.add_argument("--max-tokens", type=int, default=4096)
     parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Concurrent task workers, each with an isolated RemoteModel instance (default: 1)",
+    )
+    parser.add_argument(
+        "--retry-failed",
+        type=int,
+        default=0,
+        help="Retry an interrupted task up to N times after archiving partial evidence under _interrupted/",
+    )
+    parser.add_argument(
+        "--continue-on-error",
+        action="store_true",
+        help="Continue remaining tasks when a task exhausts retries (protocol/model errors still abort)",
+    )
+    parser.add_argument(
+        "--transport-retries",
+        type=int,
+        default=2,
+        help="Per-request transient HTTP/socket retries inside RemoteModel (default: 2)",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Validate the frozen inputs without creating a run or calling the API",
@@ -55,6 +80,10 @@ def main(argv=None):
     if not args.dry_run and not all((args.remote_url, args.remote_model, args.provider)):
         parser.error("set --remote-url, --remote-model and --provider (or ROLO_REMOTE_*). No fallback.")
     require(0 < args.max_tokens < LIMITS["context_window"], "invalid token budget")
+    require(
+        args.workers >= 1 and args.retry_failed >= 0 and args.transport_retries >= 0,
+        "invalid concurrency or retry options",
+    )
     require(re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,48}", args.run), "invalid run name")
     root = args.batch / "runs" / args.run
     catalog = guides(args.batch)
@@ -89,10 +118,19 @@ def main(argv=None):
         else "chat-completions-sse"
     )
     key = os.getenv(args.remote_key_env)
-    if args.remote_url:
-        model = RemoteModel(
-            args.remote_model, args.remote_url, key, expected_model=args.expected_model, protocol=protocol
+
+    def make_model():
+        return RemoteModel(
+            args.remote_model,
+            args.remote_url,
+            key,
+            expected_model=args.expected_model,
+            protocol=protocol,
+            max_retries=args.transport_retries,
         )
+
+    if args.remote_url:
+        model = make_model()
     if args.dry_run:
         print(
             f"{len(cases)} tasks, {len(catalog)} guides, teacher={args.remote_model or 'unconfigured'}, "
@@ -128,28 +166,93 @@ def main(argv=None):
         require(read(root / "plan.json") == plan, "run configuration changed")
     else:
         write(root / "plan.json", plan)
-    for n, t in enumerate(cases, 1):
-        case = root / t["task_id"]
+
+    log_lock = threading.Lock()
+    archive_lock = threading.Lock()
+    abort = threading.Event()
+
+    def log(task_id, message):
+        with log_lock:
+            print(f"[{task_id}] {message}", flush=True)
+
+    def archive_interrupted(case):
+        with archive_lock:
+            holder = root / "_interrupted"
+            holder.mkdir(exist_ok=True)
+            k = 1
+            while (holder / f"{case.name}-try{k}").exists():
+                k += 1
+            dest = holder / f"{case.name}-try{k}"
+            case.rename(dest)
+            return dest
+
+    def execute_case(n, t):
+        if abort.is_set():
+            return None
+        uid = t["task_id"]
+        case = root / uid
         if (case / "result.json").exists():
             require(read(case / "task.json") == t, "task changed")
-            continue
-        require(not case.exists(), "interrupted attempt retained, use a fresh run")
-        print(f"{args.run} {n}/{len(cases)} {case.name}", flush=True)
-        try:
-            r = run(
-                case,
-                t,
-                model,
-                web if t.get("web") else image,
-                catalog,
-                t["seed"],
-                baseline=args.baseline,
-                limits=limits,
-            )
-            print(f"  choice={r['selected']} delivered={r['delivered']} finish={r['finish']}", flush=True)
-        except Exception as exc:
-            write(case / "interrupted.json", dict(error=type(exc).__name__, reason=str(exc)[:300]))
-            raise
+            return "cached"
+        if case.exists():
+            if args.retry_failed > 0 and (case / "interrupted.json").is_file():
+                archive_interrupted(case)
+            else:
+                require(not case.exists(), "interrupted attempt retained, use a fresh run")
+        max_attempts = args.retry_failed + 1
+        for attempt_num in range(1, max_attempts + 1):
+            if abort.is_set():
+                return None
+            suffix = f" (retry {attempt_num - 1}/{args.retry_failed})" if attempt_num > 1 else ""
+            log(uid, f"{args.run} {n}/{len(cases)}{suffix}")
+            worker_model = make_model()
+            try:
+                r = run(
+                    case,
+                    t,
+                    worker_model,
+                    web if t.get("web") else image,
+                    catalog,
+                    t["seed"],
+                    baseline=args.baseline,
+                    limits=limits,
+                )
+                log(uid, f"choice={r['selected']} delivered={r['delivered']} finish={r['finish']}")
+                return "completed"
+            except Exception as exc:
+                if case.exists() and not (case / "interrupted.json").exists():
+                    write(
+                        case / "interrupted.json",
+                        dict(error=type(exc).__name__, reason=str(exc)[:300], attempt=attempt_num),
+                    )
+                if is_fatal_remote_error(exc):
+                    abort.set()
+                    raise
+                if attempt_num < max_attempts and not abort.is_set():
+                    archived = archive_interrupted(case)
+                    log(uid, f"attempt {attempt_num} failed ({type(exc).__name__}); archived to {archived.name}")
+                    continue
+                if args.continue_on_error:
+                    log(uid, f"interrupted after {attempt_num} attempt(s): {type(exc).__name__}: {str(exc)[:160]}")
+                    return "interrupted"
+                abort.set()
+                raise
+
+    if args.workers == 1:
+        for n, t in enumerate(cases, 1):
+            execute_case(n, t)
+    else:
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            futures = [pool.submit(execute_case, n, t) for n, t in enumerate(cases, 1)]
+            first_error = None
+            for fut in as_completed(futures):
+                try:
+                    fut.result()
+                except Exception as exc:
+                    if first_error is None:
+                        first_error = exc
+            if first_error is not None:
+                raise first_error
 
 
 if __name__ == "__main__":

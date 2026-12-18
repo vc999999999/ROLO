@@ -75,7 +75,7 @@ def comparison_csv(groups):
             r['day'],
             r['project'],
             r['code'],
-            CATEGORIES[r['category']],
+            CATEGORIES.get(r['category'], str(r['category'])),
             r['base'],
             r['amount'],
             expected['total'] if expected['total'] is not None else 'ASK',
@@ -115,7 +115,7 @@ def case_html(group, sources):
     row = group['current']
     uid = row['case_id']
     expected = row['expected']
-    category = CATEGORIES[row['category']]
+    category = escape(CATEGORIES.get(row['category'], str(row['category'])))
     different = len({canonical(d['submission']) for d in group.values()}) > 1
     flags = ['diff'] if different else []
     if any(not d['business_pass'] and not d['deferred'] for d in group.values()):

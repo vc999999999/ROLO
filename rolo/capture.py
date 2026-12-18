@@ -23,7 +23,15 @@ SYSTEM = (
     'Inspect the input or its provided preview, write the output and verify it. '
     'Call one tool per turn. Never repeat an unchanged command. Respond concisely.'
 )
-LIMITS = dict(temperature=0.7, top_p=0.8, top_k=20, max_tokens=1024, max_turns=6, timeout_ms=540000)
+LIMITS = dict(
+    temperature=0.7,
+    top_p=0.8,
+    top_k=20,
+    max_tokens=1024,
+    max_turns=6,
+    timeout_ms=540000,
+    truncation_mode='head_tail',
+)
 ROUTE = '/v1/chat/completions'
 
 
@@ -141,8 +149,14 @@ class Capture:
             record['upstream_response_ref'] = self.store.put(response_bytes, 'text/event-stream')
         thought = None
         if 'output' in gen:
-            thought, _ = split_thinking(gen['output'])
-            record['parse_error'] = parse_generation(gen['output'], self.turn, gen['finish_reason'])[3]
+            adapter = getattr(self.model, 'adapter', None)
+            thought, _ = adapter.split_thinking(gen['output']) if adapter else split_thinking(gen['output'])
+            parsed = (
+                adapter.parse_generation(gen['output'], self.turn, gen['finish_reason'])
+                if adapter
+                else parse_generation(gen['output'], self.turn, gen['finish_reason'])
+            )
+            record['parse_error'] = parsed[3]
         record.update(
             message=msg,
             finish_reason=reason,

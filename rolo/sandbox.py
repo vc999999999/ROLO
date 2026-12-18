@@ -12,6 +12,28 @@ import uuid
 from .storage import canonical, digest, ms
 
 HERE = Path(__file__).parent
+MAX_OUTPUT_CHARS = 6000
+HEAD_OUTPUT_CHARS = 2000
+TAIL_OUTPUT_CHARS = 4000
+TRUNCATION_MODES = ('tail', 'head_tail')
+
+
+def format_tool_output(text, exit_code, mode='tail'):
+    if mode not in TRUNCATION_MODES:
+        raise ValueError(f'unknown truncation mode: {mode}')
+    clipped = len(text) > MAX_OUTPUT_CHARS
+    if not clipped:
+        visible = text
+    elif mode == 'tail':
+        visible = '[truncated to last 6000 chars]\n' + text[-MAX_OUTPUT_CHARS:]
+    else:
+        omitted = len(text) - HEAD_OUTPUT_CHARS - TAIL_OUTPUT_CHARS
+        visible = (
+            text[:HEAD_OUTPUT_CHARS]
+            + f'\n[... truncated {omitted} chars ...]\n'
+            + text[-TAIL_OUTPUT_CHARS:]
+        )
+    return visible + f'\n[exit {exit_code}]', clipped
 TOOL_ARGS = {
     'bash': ('Run a fresh bash shell in the working directory.', ['command']),
     'read': ('Read a UTF-8 text file. Use Python for binary data.', ['path']),
@@ -100,8 +122,10 @@ def grade_many(image, task, frozen, outputs):
 
 
 SNAPSHOT = """
-import base64, json, stat
+import base64, hashlib, json, stat, sys
 from pathlib import Path
+raw_stdin = sys.stdin.read()
+known = set(json.loads(raw_stdin)) if raw_stdin else set()
 tree = {}
 base = Path('/state')
 size = 0
@@ -112,7 +136,12 @@ for p in sorted(base.rglob('*')):
         size += s.st_size
         if size > 12000000:
             raise RuntimeError('snapshot size limit')
-        item['data'] = base64.b64encode(p.read_bytes()).decode()
+        raw = p.read_bytes()
+        h = hashlib.sha256(raw).hexdigest()
+        if h in known:
+            item['sha256'] = h
+        else:
+            item['data'] = base64.b64encode(raw).decode()
     elif stat.S_ISSOCK(s.st_mode) and p.parent == base / 'tmp' and p.name.startswith('OSL_PIPE_SingleOfficeIPC_'):
         # Calc may leave an inert IPC socket after exiting. Never follow or open it.
         item.update(kind='libreoffice_ipc_socket', recoverable=False)
@@ -145,9 +174,20 @@ elif name == 'edit':
 
 
 class Box:
-    def __init__(self, image, frozen, store):
+    def __init__(self, image, frozen, store, *, strict_snapshots=False, truncation_mode='tail'):
+        if truncation_mode not in TRUNCATION_MODES:
+            raise ValueError(f'unknown truncation mode: {truncation_mode}')
         self.name = 'rolo-' + uuid.uuid4().hex
         self.image, self.frozen, self.store = image, frozen, store
+        self.strict_snapshots = strict_snapshots
+        self.truncation_mode = truncation_mode
+        self._known_blobs = {}
+        self._last_snap = None
+
+    def _remember_blob(self, data):
+        ref = self.store.put(data)
+        self._known_blobs[ref['sha256']] = ref
+        return ref
 
     def __enter__(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='rolo-')
@@ -155,6 +195,7 @@ class Box:
         path.write_bytes(self.frozen)
         path.chmod(0o444)
         os.utime(path, (946684800, 946684800))
+        self._remember_blob(self.frozen)
         try:
             docker(
                 'run',
@@ -182,17 +223,41 @@ class Box:
             self.tmp.cleanup()
 
     def snapshot_files(self):
-        tree = json.loads(docker('exec', self.name, 'python3', '-I', '-B', '-c', SNAPSHOT))
+        tree = json.loads(
+            docker(
+                'exec',
+                '-i',
+                self.name,
+                'python3',
+                '-I',
+                '-B',
+                '-c',
+                SNAPSHOT,
+                stdin=canonical(sorted(self._known_blobs)),
+            )
+        )
         for entry in tree.values():
             if 'data' in entry:
-                entry['ref'] = self.store.put(base64.b64decode(entry.pop('data')))
+                entry['ref'] = self._remember_blob(base64.b64decode(entry.pop('data')))
+            elif 'sha256' in entry:
+                h = entry.pop('sha256')
+                if h not in self._known_blobs:
+                    raise ValueError('unknown snapshot blob hash')
+                entry['ref'] = self._known_blobs[h]
         return tree
 
     def snapshot(self):
         tree = self.snapshot_files()
         if tree['work/input.xlsx']['ref']['sha256'] != digest(self.frozen):
             raise ValueError('input changed')
-        return self.store.put(tree)
+        snap = self.store.put(tree)
+        self._last_snap = snap
+        return snap
+
+    def _before_snapshot(self):
+        if not self.strict_snapshots and self._last_snap is not None:
+            return self._last_snap
+        return self.snapshot()
 
     def output(self, snap):
         item = json.loads(self.store.get(snap)).get('work/fixed.xlsx', {})
@@ -206,7 +271,8 @@ class Box:
         ):
             raise ValueError('unknown tool or invalid arguments')
         start = time.monotonic()
-        before = self.snapshot()
+        before = self._before_snapshot()
+        self._last_snap = None
         stdin = None
         if name == 'bash':
             command = ['bash', '--noprofile', '--norc', '-c', args['command']]
@@ -227,9 +293,7 @@ class Box:
         after = self.snapshot()
         raw = {'stdout': self.store.put(out), 'stderr': self.store.put(err)}
         text = (out + err).decode(errors='replace')
-        clipped = len(text) > 6000
-        visible = ('[truncated to last 6000 chars]\n' if clipped else '') + text[-6000:]
-        visible += f'\n[exit {p.returncode}]'
+        visible, clipped = format_tool_output(text, p.returncode, self.truncation_mode)
         record = dict(
             call_id=call_id,
             name=name,

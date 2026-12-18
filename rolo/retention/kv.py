@@ -19,9 +19,92 @@ class Snapshots:
         self.folder = Path(root) / 'kv'
         self.mode = mode
         self.remaining = budget
+        self._kv_geometry = None
+        self._group_exhausted = False
+        self._group_estimate = None
+
+    def _inspect_geometry(self, model):
+        if model is None:
+            return self._kv_geometry
+        layers = getattr(model, 'cache', None)
+        if layers:
+            from mlx_lm.models.cache import KVCache
+            import mlx.core as mx
+
+            types = {mx.bfloat16: 2, mx.float16: 2, mx.float32: 4}
+            if any(type(layer) is not KVCache for layer in layers):
+                return False
+            first_k, _ = layers[0].keys_and_values()
+            if first_k.ndim != 4 or first_k.dtype not in types:
+                return False
+            for layer in layers:
+                for x in layer.keys_and_values():
+                    if x.ndim != 4 or x.shape[1] != first_k.shape[1] or x.shape[3] != first_k.shape[3] or x.dtype != first_k.dtype:
+                        return False
+            self._kv_geometry = (len(layers), int(first_k.shape[1]), int(first_k.shape[3]), types[first_k.dtype])
+            return self._kv_geometry
+        if self._kv_geometry is not None:
+            return self._kv_geometry
+        inner = getattr(model, 'model', None)
+        args = getattr(inner, 'args', None)
+        if args is not None:
+            n_layers = getattr(args, 'num_hidden_layers', None)
+            n_heads = getattr(args, 'num_key_value_heads', None) or getattr(args, 'num_attention_heads', None)
+            n_attn = getattr(args, 'num_attention_heads', None)
+            hidden = getattr(args, 'hidden_size', None)
+            head_dim = getattr(args, 'head_dim', None) or (hidden // n_attn if hidden and n_attn else None)
+            if all(type(v) is int and v > 0 for v in (n_layers, n_heads, head_dim)):
+                dtype_bytes = 2
+                try:
+                    import mlx.core as mx
+                    from mlx.utils import tree_flatten
+
+                    params = tree_flatten(inner.parameters())
+                    if params:
+                        dtype_bytes = {mx.bfloat16: 2, mx.float16: 2, mx.float32: 4}.get(params[0][1].dtype, 2)
+                except Exception:
+                    pass
+                self._kv_geometry = (n_layers, n_heads, head_dim, dtype_bytes)
+                return self._kv_geometry
+        return None
+
+    def estimate_bytes(self, model, token_counts):
+        """Estimate safetensors bytes across a branch group with a >=2% header safety margin."""
+        if self.mode == 'off' or not token_counts:
+            return 0
+        geom = self._inspect_geometry(model)
+        if not geom:
+            return 0
+        n_layers, kv_heads, head_dim, dtype_bytes = geom
+        total = 0
+        for n_tokens in token_counts:
+            require(type(n_tokens) is int and n_tokens >= 0, 'invalid token count for KV estimate')
+            tensor_bytes = 2 * n_layers * kv_heads * n_tokens * head_dim * dtype_bytes
+            with_margin = max(math.ceil(tensor_bytes * 1.02), tensor_bytes + 256 * n_layers + 256)
+            total += with_margin
+        return total
+
+    def reserve_group(self, estimated_bytes):
+        require(type(estimated_bytes) is int and estimated_bytes >= 0, 'invalid KV group estimate')
+        if self.mode == 'off':
+            self._group_exhausted = False
+            self._group_estimate = None
+            return True
+        self._group_estimate = estimated_bytes
+        if estimated_bytes > self.remaining:
+            self._group_exhausted = True
+            return False
+        self._group_exhausted = False
+        return True
+
+    def clear_group(self):
+        self._group_exhausted = False
+        self._group_estimate = None
 
     def capture(self, request_id, model, at_fork):
         if self.mode == 'off' or (self.mode == 'fork' and not at_fork):
+            if self.mode != 'off':
+                self._inspect_geometry(model)
             return {'status': 'disabled' if self.mode == 'off' else 'not_selected'}
         from mlx_lm.models.cache import KVCache
         import mlx.core as mx
@@ -43,7 +126,14 @@ class Snapshots:
             x.shape != first.shape or x.dtype != first.dtype for x in arrays.values()
         ):
             return {'status': 'unsupported_layout'}
+        self._kv_geometry = (len(layers), int(first.shape[1]), int(first.shape[3]), {'BF16': 2, 'F16': 2, 'F32': 4}[types[first.dtype]])
         size = sum(x.nbytes for x in arrays.values())
+        if self._group_exhausted:
+            return {
+                'status': 'budget_exhausted',
+                'tensor_bytes': size,
+                'estimated_group_bytes': self._group_estimate,
+            }
         if size > self.remaining:
             return {'status': 'budget_exhausted', 'tensor_bytes': size}
         self.folder.mkdir(exist_ok=True)

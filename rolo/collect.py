@@ -178,10 +178,11 @@ def attempt(store, image, task, job, model, skill):
     )
     write(folder / 'start.json', record)
     frozen = store.get(task['input_ref'])
+    limits = read(store.root / 'profile.json')['limits']
     try:
-        with Box(image, frozen, store) as box:
+        with Box(image, frozen, store, truncation_mode=limits.get('truncation_mode', 'tail')) as box:
             record['setup_ms'] = ms(start)
-            cap = Capture(store, folder, box, model, skill if job['arm'] == 'with' else '')
+            cap = Capture(store, folder, box, model, skill if job['arm'] == 'with' else '', limits=limits)
             requests, calls = cap.run(task)
             final = box.snapshot()
             write(folder / 'final.json', final)

@@ -14,7 +14,7 @@ from rolo.checks import model_view
 from rolo.inference import render_request, sse
 from rolo.manifest import verify_signature
 from rolo.retention.__main__ import main
-from rolo.retention.fork import delta
+from rolo.retention.fork import count_resource_reaccess, delta
 from rolo.retention.kv import Snapshots, verify_snapshot
 from rolo.retention.trial import SCHEMA, collect, evaluate, settings, validate
 from rolo.storage import canonical, lines
@@ -286,6 +286,127 @@ class RetentionTests(unittest.TestCase):
             stream.write(b'x')
         with self.assertRaisesRegex(ValueError, 'KV digest'):
             verify_snapshot(self.root, 'one', 4, one)
+
+    def test_control_tolerance_closest_match_and_legacy_settings_compatibility(self):
+        class ThreeReadModel(Deterministic):
+            def __call__(self, body, turn):
+                req = json.loads(body)
+                self.live.append((turn, req))
+                seen = [m['content'] for m in req['messages'] if m['role'] == 'tool']
+                if turn in (1, 2, 3):
+                    path = ('first', 'far', 'near')[turn - 1]
+                    text = '<tool_call>' + json.dumps(dict(name='read', arguments=dict(path=path))) + '</tool_call>'
+                else:
+                    text = '251' if any(s.startswith('251') for s in seen) else 'unknown'
+                ids = self.tokenizer.encode(render_request(self.tokenizer, req))
+                out = self.tokenizer.encode(text) + [256]
+                usage = dict(
+                    prompt_tokens=len(ids),
+                    completion_tokens=len(out),
+                    total_tokens=len(ids) + len(out),
+                    prompt_tokens_details={'cached_tokens': 0},
+                )
+                self.generation = dict(
+                    seed=100 + turn - 1,
+                    output=text,
+                    input_ids=ids,
+                    token_ids=out,
+                    logprobs=[0] * len(out),
+                    usage=usage,
+                    finish_reason='stop',
+                )
+                return sse(self.name, turn, text, usage, 'stop')
+
+        task = dict(
+            task_id='tolcase',
+            prompt='Return the code from first.',
+            documents={'first': '251', 'near': '91234', 'far': '8888888888'},
+            answer='251',
+        )
+        strict_dir = self.root.parent / 'strict'
+        strict_cfg = settings(dict(id=Deterministic.name), 100, False, 6, 8192, 'off', 0, None, control_tolerance=0)
+        strict_summary = collect(strict_dir, [task], strict_cfg, ThreeReadModel())
+        self.assertEqual(strict_summary['outcomes'], {'failed_after_drop_unmatched': 1})
+        (strict_row,) = lines(strict_dir / 'comparisons.jsonl')
+        self.assertEqual(strict_row['control_match'], 'none')
+        self.assertIsNone(strict_row['control_token_diff'])
+
+        tol_dir = self.root.parent / 'tolerant'
+        tol_cfg = settings(dict(id=Deterministic.name), 100, False, 6, 8192, 'off', 0, None, control_tolerance=3)
+        tol_summary = collect(tol_dir, [task], tol_cfg, ThreeReadModel())
+        self.assertEqual(tol_summary['outcomes'], {'only_target_drop_failed': 1})
+        (tol_row,) = lines(tol_dir / 'comparisons.jsonl')
+        self.assertEqual(tol_row['fork']['control'], 'call_3_0')
+        self.assertEqual(tol_row['control_token_diff'], 2)
+        self.assertEqual(tol_row['control_match'], 'tolerance')
+        _, offline_rows, offline_summary = evaluate(tol_dir, [task], tol_cfg, ThreeReadModel.tokenizer)
+        self.assertEqual((offline_rows, offline_summary), ([tol_row], tol_summary))
+
+        # Legacy settings without control_tolerance must omit Phase 2 extension keys for byte compatibility.
+        legacy_dir = self.root.parent / 'legacy'
+        legacy_cfg = dict(strict_cfg)
+        legacy_cfg.pop('control_tolerance')
+        collect(legacy_dir, [task], legacy_cfg, ThreeReadModel())
+        (legacy_row,) = lines(legacy_dir / 'comparisons.jsonl')
+        for added_key in ('control_match', 'control_token_diff', 'target_resource_reaccessed'):
+            self.assertNotIn(added_key, legacy_row)
+            self.assertNotIn(added_key, legacy_row['fork'])
+
+    def test_semantic_target_resource_reaccessed(self):
+        target = dict(call_id='c1', name='read', args=dict(path='docs/spec.txt'), exit_code=0)
+        calls = [
+            dict(call_id='c2', request_id='r3', name='read', args=dict(path='./docs/spec.txt'), exit_code=0),
+            dict(call_id='c3', request_id='r4', name='bash', args=dict(command='cat /state/work/docs/spec.txt'), exit_code=0),
+            dict(call_id='c4', request_id='r5', name='write', args=dict(path='docs/spec.txt', content='new'), exit_code=0),
+            dict(call_id='c5', request_id='r6', name='read', args=dict(path='docs/other.txt'), exit_code=0),
+            dict(call_id='c6', request_id='r7', name='bash', args=dict(command='cat docs/spec.txt'), exit_code=1),
+        ]
+        self.assertEqual(count_resource_reaccess(target, {'r3', 'r4', 'r5', 'r6', 'r7'}, calls), 2)
+
+        self.task['fork_turn'] = 2
+        collect(self.root, [self.task], self.cfg, Deterministic(recover=True))
+        (row,) = lines(self.root / 'comparisons.jsonl')
+        self.assertEqual(row['same_call_again'], 1)
+        self.assertEqual(row['target_resource_reaccessed'], 1)
+
+    @unittest.skipUnless(find_spec('mlx_lm') and find_spec('mlx'), 'MLX is optional for offline review')
+    def test_atomic_kv_group_reservation_prevents_partial_pairs(self):
+        import mlx.core as mx
+        from mlx_lm.models.cache import KVCache
+
+        class CachedDeterministic(Deterministic):
+            def reset_cache(self):
+                super().reset_cache()
+                self.cache = None
+
+            def __call__(self, body, turn):
+                raw = super().__call__(body, turn)
+                n = len(self.generation['input_ids'])
+                self.cache = [KVCache(), KVCache()]
+                k = mx.zeros((1, 2, n + 2, 4), dtype=mx.float16)
+                v = mx.ones((1, 2, n + 2, 4), dtype=mx.float16)
+                for layer in self.cache:
+                    layer.update_and_fetch(k, v)
+                return raw
+
+        # First measure exact single-branch size by running with ample budget.
+        ample_dir = self.root.parent / 'kv_ample'
+        ample_cfg = settings(dict(id=Deterministic.name), 100, False, 6, 8192, 'fork', 2 * 1024**2, None)
+        ample_summary = collect(ample_dir, [self.task], ample_cfg, CachedDeterministic())
+        self.assertEqual(ample_summary['kv_status'], {'not_selected': 3, 'stored': 3})
+        single_branch_bytes = ample_summary['kv_bytes'] // 3
+
+        # Budget large enough for 1.5 branches (full fits, full+drop+control does not): must save 0 orphan files!
+        half_dir = self.root.parent / 'kv_half'
+        half_cfg = settings(
+            dict(id=Deterministic.name), 100, False, 6, 8192, 'fork', int(single_branch_bytes * 1.5), None
+        )
+        half_summary = collect(half_dir, [self.task], half_cfg, CachedDeterministic())
+        self.assertEqual(half_summary['kv_bytes'], 0)
+        self.assertEqual(half_summary['kv_status'], {'not_selected': 3, 'budget_exhausted': 3})
+        self.assertFalse((half_dir / 'kv').exists())
+        _, _, offline = evaluate(half_dir, [self.task], half_cfg, CachedDeterministic.tokenizer)
+        self.assertEqual(half_summary, offline)
 
     @unittest.skipUnless(os.getenv('ROLO_RETENTION_DOCKER_TESTS'), 'optional production sandbox test')
     def test_real_workspace_replayed_from_same_files(self):

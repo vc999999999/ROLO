@@ -1,18 +1,23 @@
 """Memory controls and independent grading, with no real model or external API."""
 
+import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from rolo.inference import endpoint
 from rolo.manifest import sign_inventory, verify_signature
 from rolo.memory.audit import decision_row, link_outcomes, write_row
-from rolo.memory.bundle import SCHEMA
+from rolo.memory.bundle import SCHEMA, seal, verify
+from rolo.memory.collect import main as collect_main
 from rolo.memory.pilot import ARMS, plan
 from rolo.memory.protocol import Ledger, conversation
 from rolo.memory.scoring import check_key, classify
-from rolo.storage import Evidence
+from rolo.storage import Evidence, canonical, write
 
 
 class MemoryTests(unittest.TestCase):
@@ -181,3 +186,139 @@ class MemoryTests(unittest.TestCase):
         data.write_text('{}\n{}\n')
         with self.assertRaisesRegex(ValueError, 'inventory'):
             verify_signature(root, key, schema=SCHEMA)
+
+    def test_external_plan_and_remote_model_collect_seal_and_verify(self):
+        ext_plan = dict(
+            schema='rolo-memory-external/1',
+            synthetic=False,
+            split='external-domain',
+            seed=901,
+            limits=dict(max_tokens=256, max_turns=4, timeout_ms=120000),
+            events=[
+                dict(
+                    id='E01',
+                    kind='notice',
+                    day='2026-03-01',
+                    project='Aurora',
+                    code='K4',
+                    text='K4 adds the face value to the project balance.',
+                    authority='policy',
+                    start='2026-03-01',
+                    end=None,
+                ),
+                dict(
+                    id='C01',
+                    kind='query',
+                    day='2026-03-02',
+                    project='Aurora',
+                    code='K4',
+                    base=500,
+                    amount=45,
+                    category='custom_domain_override',
+                ),
+            ],
+            jobs=[
+                dict(id='E01', event='E01', arm='write'),
+                dict(id='C01-current', event='C01', arm='current'),
+                dict(id='C01-history', event='C01', arm='history'),
+                dict(id='C01-empty', event='C01', arm='empty'),
+            ],
+        )
+        ext_key = {
+            'E01': dict(effect='ADD'),
+            'C01': dict(source='E01', total=545),
+        }
+        plan_file = Path(self.temp.name) / 'ext_plan.json'
+        key_file = Path(self.temp.name) / 'ext_key.json'
+        write(plan_file, ext_plan)
+        write(key_file, ext_key)
+
+        secret = 'test-memory-remote-key'
+
+        def handler(path, body):
+            self.assertEqual(path, '/v1/responses')
+            req = json.loads(body)
+            tools = [t['name'] for t in req['tools']]
+            fn_outputs = [item for item in req['input'] if item.get('type') == 'function_call_output']
+            output = []
+            if 'remember' in tools:
+                if not fn_outputs:
+                    output.append(
+                        dict(
+                            type='function_call',
+                            name='remember',
+                            arguments=json.dumps(dict(source='E01', code='K4', effect='ADD')),
+                            call_id='w1',
+                        )
+                    )
+                else:
+                    output.append(
+                        dict(type='message', role='assistant', content=[dict(type='output_text', text='DONE')])
+                    )
+            else:
+                if not fn_outputs:
+                    output.append(
+                        dict(
+                            type='function_call',
+                            name='recall',
+                            arguments=json.dumps(dict(code='K4')),
+                            call_id='r1',
+                        )
+                    )
+                elif len(fn_outputs) == 1:
+                    recalled = json.loads(fn_outputs[0]['output'])['records']
+                    post_args = (
+                        dict(total='545', source=recalled[0]['source'])
+                        if recalled
+                        else dict(total='ASK', source='NONE')
+                    )
+                    output.append(
+                        dict(
+                            type='function_call',
+                            name='post',
+                            arguments=json.dumps(post_args),
+                            call_id='p1',
+                        )
+                    )
+                else:
+                    output.append(
+                        dict(type='message', role='assistant', content=[dict(type='output_text', text='DONE')])
+                    )
+            response = dict(
+                status='completed',
+                model='served-memory-v1',
+                output=output,
+                usage=dict(input_tokens=12, output_tokens=6, total_tokens=18),
+            )
+            return b'data: ' + canonical(dict(type='response.completed', response=response)) + b'\n\n'
+
+        out_dir = Path(self.temp.name) / 'ext-memory-batch'
+        pub_key = out_dir.with_name(out_dir.name + '.pub')
+        with endpoint(handler, secret) as port, patch.dict(os.environ, {'ROLO_REMOTE_API_KEY': secret}):
+            collect_main(
+                [
+                    str(out_dir),
+                    '--plan',
+                    str(plan_file),
+                    '--answer-key',
+                    str(key_file),
+                    '--remote-url',
+                    f'http://127.0.0.1:{port}/v1/responses',
+                    '--remote-model',
+                    'memory-alias',
+                    '--protocol',
+                    'responses',
+                    '--provider',
+                    'TestProvider',
+                    '--expected-model',
+                    'served-memory-v1',
+                ]
+            )
+        sealed_metrics = seal(out_dir, pub_key)
+        verified_metrics = verify(out_dir, pub_key)
+        self.assertEqual(sealed_metrics, verified_metrics)
+        self.assertEqual(verified_metrics['split'], 'external-domain')
+        self.assertEqual(verified_metrics['correct_writes'], 1)
+        self.assertEqual(verified_metrics['arms']['current']['grounded_settlements'], 1)
+        self.assertEqual(verified_metrics['arms']['empty']['deferred_without_evidence'], 1)
+        self.assertTrue(out_dir.with_name(out_dir.name + '.zip').is_file())

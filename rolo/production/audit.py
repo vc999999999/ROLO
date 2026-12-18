@@ -10,7 +10,7 @@ import traceback
 
 from ..checks import check_session, checked_tree, require
 from ..inference import reported_model
-from ..labels import targets
+from ..labels import superseded_outputs, targets
 from ..responses import completed, request_body, to_sse
 from ..storage import Evidence, canonical, digest, read, write
 from .judge import effective_check, grade
@@ -155,7 +155,12 @@ def replay(ctx, task, steps, original, files, reply):
     with tempfile.TemporaryDirectory(prefix="rolo-replay-") as tmp:
         store = Evidence(tmp)
         replay_steps = []
-        with Workspace(ctx["image"], decode_files(task["inputs"]), store) as box:
+        with Workspace(
+            ctx["image"],
+            decode_files(task["inputs"]),
+            store,
+            truncation_mode=ctx["limits"].get("truncation_mode", "tail"),
+        ) as box:
             for s in steps:
                 entry, observation = box.call(s["call_id"], s["name"], s["args"])
                 require(s["exit_code"] == entry["exit_code"], "replay exit status changed")
@@ -176,7 +181,7 @@ def replay(ctx, task, steps, original, files, reply):
         return dict(checks=checks, files={n: digest(b) for n, b in outputs.items()})
 
 
-def detach(history, steps, ctx):
+def detach(history, steps, ctx, store):
     messages = [dict(role="system", content=ctx["base"]), history[1]]
     selectors = ctx["limits"].get("routing_tools", ["load_skill"])
     removed = set()
@@ -214,10 +219,21 @@ def detach(history, steps, ctx):
     )
     require(not FORBIDDEN.search(canonical(messages).decode()), "original dependency or sensitive content")
     require(all(s.get("delivered_in") and not s["truncated"] for s in calls), "unobserved result")
-    labels, _ = targets(messages, calls, "unverified")
+    labels, _ = targets(messages, calls, "unverified", superseded=superseded_outputs(store, calls))
     require(labels["target_call_ids"], "no eligible action")
     tools = [dict(type="function", function=t) for t in ctx["tools"] if t["name"] not in selectors]
     return messages, tools, labels, calls
+
+
+def _is_expected_python_red(task, store, step, old_app):
+    if task["check"]["type"] != "python" or step["name"] != "bash":
+        return False
+    before = files_at(store, step["before"]).get("app.py")
+    after = files_at(store, step["after"]).get("app.py")
+    if before != old_app or after != old_app:
+        return False
+    output = store.get(step["tool_result_ref"])
+    return any(word in output for word in (b"AssertionError", b"NotImplementedError"))
 
 
 def audit(folder, out, catalog):
@@ -265,6 +281,8 @@ def audit(folder, out, catalog):
         outcome_pass=False,
         replay_pass=False,
         eligible=False,
+        tool_error_count=0,
+        self_repaired=False,
     )
     first_call = next(
         (c["function"]["name"] for r in reqs for c in r["message"].get("tool_calls", [])), None
@@ -307,22 +325,15 @@ def audit(folder, out, catalog):
             result["finish"] == "stop" and not any(r.get("parse_error") for r in reqs),
             "unfinished or malformed",
         )
-        messages, tools, labels, calls = detach(history, steps, ctx)
+        messages, tools, labels, calls = detach(history, steps, ctx, store)
         outcome["terminal_link_normalized"] = messages[-1].get("content") != reply
-        require(
-            not any(
-                s["exit_code"]
-                and not (
-                    task["check"]["type"] == "python"
-                    and any(
-                        word in store.get(s["tool_result_ref"])
-                        for word in (b"AssertionError", b"NotImplementedError")
-                    )
-                )
-                for s in calls
-            ),
-            "unrelated tool failure",
+        old_app = decode_files(task["inputs"]).get("app.py") if task["check"]["type"] == "python" else None
+        tool_error_count = sum(1 for s in calls if s["exit_code"] != 0)
+        unplanned_errors = sum(
+            1 for s in calls if s["exit_code"] != 0 and not _is_expected_python_red(task, store, s, old_app)
         )
+        self_repaired = unplanned_errors > 0
+        outcome.update(tool_error_count=tool_error_count, self_repaired=self_repaired)
         replayed = replay(ctx, task, calls, store, files, reply)
         outcome.update(replay_pass=True, replay=replayed)
         uid = "sf-" + task["task_id"]
@@ -337,6 +348,8 @@ def audit(folder, out, catalog):
             if task["category"] in ("xlsx", "webapp-testing")
             else "knowledge_sop",
             fixture=False,
+            self_repaired=self_repaired,
+            tool_error_count=tool_error_count,
             messages=messages,
             tools=tools,
         )

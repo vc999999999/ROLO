@@ -2,6 +2,9 @@
 
 from dataclasses import dataclass
 import json
+import posixpath
+import re
+import shlex
 
 from ..checks import model_view, require
 from ..inference import render_request
@@ -43,8 +46,84 @@ def delta(original, other):
     return {'original': [start, end], 'changed': [start, alt], 'removed_tokens': len(original) - len(other)}
 
 
-def choose(source, task, tokenizer, thinking):
-    """Choose an actually delivered receipt and, when available, an equal-token control."""
+def valid_tolerance(tolerance):
+    return (type(tolerance) is int and tolerance >= 0) or (
+        type(tolerance) is float and 0.0 <= tolerance < 1.0
+    )
+
+
+def _normalize_resource(raw):
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip().strip('\'"`')
+    if not cleaned or cleaned.startswith('-') or '://' in cleaned:
+        return None
+    for prefix in ('/state/work/', '/state/'):
+        if cleaned.startswith(prefix):
+            cleaned = cleaned[len(prefix) :]
+            break
+    if cleaned.startswith('/'):
+        return None
+    norm = posixpath.normpath(cleaned)
+    if norm in ('', '..') or norm.startswith('../'):
+        return None
+    return norm
+
+
+def _text_tokens(text):
+    try:
+        parts = shlex.split(text)
+    except ValueError:
+        parts = text.split()
+    tokens = list(parts)
+    tokens.extend(m.group(1) for m in re.finditer(r"""['"]([A-Za-z0-9_./-]+)['"]""", text))
+    return tokens
+
+
+def _read_resources(call):
+    name = call['name']
+    args = call.get('args') or {}
+    if name == 'write':
+        return set()
+    if name in ('read', 'grep', 'ls', 'openpyxl', 'edit') and 'path' in args:
+        norm = _normalize_resource(args['path'])
+        if norm is None or (norm == '.' and name != 'ls'):
+            return set()
+        return {norm}
+    text = args.get('command') if name == 'bash' else args.get('script') if name == 'python' else None
+    if not text:
+        return set()
+    skip = {
+        'bash', 'sh', 'python', 'python3', 'cat', 'head', 'tail', 'sed', 'awk', 'grep', 'rg', 'ls',
+        'find', 'less', 'more', 'wc', 'sort', 'uniq', 'cut', 'tr', 'echo', 'printf', 'cd', 'pwd',
+        'true', 'false', 'test', 'import', 'from', 'open', 'print', 'with', 'as', 'in', 'for',
+    }
+    found = set()
+    for tok in _text_tokens(text):
+        if tok in skip or not re.fullmatch(r'[A-Za-z0-9_./-]+', tok):
+            continue
+        norm = _normalize_resource(tok)
+        if norm and norm != '.':
+            found.add(norm)
+    return found
+
+
+def count_resource_reaccess(target_call, later_ids, calls):
+    target_resources = _read_resources(target_call)
+    if not target_resources:
+        return 0
+    total = 0
+    for c in calls:
+        if c['request_id'] not in later_ids or c['exit_code']:
+            continue
+        if target_resources.intersection(_read_resources(c)):
+            total += 1
+    return total
+
+
+def choose(source, task, tokenizer, thinking, tolerance=0, *, extended=False):
+    """Choose an actually delivered receipt and, when available, an equal- or within-tolerance-token control."""
+    require(valid_tolerance(tolerance), 'invalid control tolerance')
     turn = task.get('fork_turn', len(source.requests))
     if not 2 <= turn <= len(source.requests):
         return None
@@ -71,17 +150,22 @@ def choose(source, task, tokenizer, thinking):
     target = task.get('target_call_id', next(iter(eligible)))
     if target not in eligible:
         return None
-    control = next(
-        (
-            cid
-            for cid, difference in eligible.items()
-            if cid != target and difference['removed_tokens'] == eligible[target]['removed_tokens']
-        ),
-        None,
-    )
+    target_removed = eligible[target]['removed_tokens']
+    max_diff = tolerance if type(tolerance) is int else abs(target_removed) * tolerance
+    best = None
+    for idx, (cid, difference) in enumerate(eligible.items()):
+        if cid == target:
+            continue
+        diff = abs(difference['removed_tokens'] - target_removed)
+        if diff <= max_diff + 1e-12:
+            candidate = (diff, idx, cid)
+            if best is None or candidate < best:
+                best = candidate
+    control = best[2] if best is not None else None
+    control_diff = best[0] if best is not None else None
     receipt = next(c for c in source.calls if c['call_id'] == target)
     delivered = next(r['source_seq'] for r in source.requests if r['request_id'] == receipt['delivered_in'])
-    return dict(
+    plan = dict(
         turn=turn,
         request_id=source.requests[turn - 1]['request_id'],
         target=target,
@@ -90,19 +174,27 @@ def choose(source, task, tokenizer, thinking):
         control=control,
         candidates=eligible,
     )
+    if extended:
+        plan['control_token_diff'] = control_diff
+        plan['control_match'] = (
+            'none' if control is None else 'exact' if control_diff == 0 else 'tolerance'
+        )
+    return plan
 
 
 def decision_points(source, task, tokenizer, cfg):
     """Keep the target constant across time. A sweep shares one real source trajectory."""
     if not source.passed:
         return []
-    last = choose(source, task, tokenizer, cfg['thinking'])
+    extended = 'control_tolerance' in cfg
+    tolerance = cfg.get('control_tolerance', 0)
+    last = choose(source, task, tokenizer, cfg['thinking'], tolerance, extended=extended)
     if not last or not cfg.get('sweep'):
         return [last] if last else []
     points = []
     for turn in range(last['delivered_turn'], last['turn']):
         at_turn = dict(task, fork_turn=turn, target_call_id=last['target'])
-        point = choose(source, at_turn, tokenizer, cfg['thinking'])
+        point = choose(source, at_turn, tokenizer, cfg['thinking'], tolerance, extended=extended)
         if point:
             points.append(point)
     return [*points, last]
@@ -196,7 +288,7 @@ def describe(run, fork_turn):
     )
 
 
-def comparison(task, source, plan, branches):
+def comparison(task, source, plan, branches, *, extended=False):
     row = dict(
         task_id=task['task_id'],
         source=describe(source, None),
@@ -217,6 +309,13 @@ def comparison(task, source, plan, branches):
         and not c['exit_code']
         for c in drop.calls
     )
+    if extended:
+        row['target_resource_reaccessed'] = count_resource_reaccess(target, later, drop.calls)
+        row['control_match'] = plan.get(
+            'control_match',
+            'none' if plan['control'] is None else 'exact',
+        )
+        row['control_token_diff'] = plan.get('control_token_diff')
     row['first_action_changed'] = (
         full.requests[plan['turn'] - 1]['message'] != drop.requests[plan['turn'] - 1]['message']
     )

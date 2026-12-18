@@ -31,7 +31,9 @@ def replay(store, image, task, trace, calls, messages):
     )
     expected = {m['tool_call_id']: m['content'] for m in messages if m['role'] == 'tool'}
     require(calls and list(expected) == [x['call_id'] for x in calls], 'incomplete replay plan')
-    with Box(image, frozen, store) as box:
+    profile_path = store.root / 'profile.json'
+    mode = read(profile_path)['limits'].get('truncation_mode', 'tail') if profile_path.exists() else 'tail'
+    with Box(image, frozen, store, truncation_mode=mode) as box:
         result['initial'] = box.initial
         if box.initial != read(store.root / 'evidence/runs' / trace['trace_id'] / 'initial.json'):
             result.update(reason='initial state changed', elapsed_ms=ms(start))

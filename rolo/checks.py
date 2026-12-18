@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 import re
 from .capture import decode_response, SYSTEM, skill_prompt
 from .inference import parse_generation
-from .sandbox import TOOLS
+from .sandbox import TOOLS, format_tool_output
 from .storage import digest, lines, read
 
 
@@ -43,7 +43,9 @@ def snapshot_gaps(store, folder):
 
 
 def check_generation(gen, r):
-    content, calls, reason, error = parse_generation(gen['output'], r['source_seq'], gen['finish_reason'])
+    content, calls, reason, error = parse_generation(
+        gen['output'], r['source_seq'], gen['finish_reason'], adapter=gen.get('adapter')
+    )
     for call in calls:
         call.pop('index')
     require(
@@ -276,6 +278,7 @@ def reconcile(store, trace, task, skill):
         'unfrozen input',
     )
     store.get(task['input_ref'])
+    truncation_mode = profile['limits'].get('truncation_mode', 'tail')
     for row in tools:
         tree = row['after']
         require(
@@ -284,10 +287,9 @@ def reconcile(store, trace, task, skill):
         )
         raw = json.loads(store.get(row['raw_output_ref']))
         full = (store.get(raw['stdout']) + store.get(raw['stderr'])).decode(errors='replace')
-        expected = ('[truncated to last 6000 chars]\n' if len(full) > 6000 else '') + full[-6000:]
-        expected += f'\n[exit {row["exit_code"]}]'
+        expected, expected_clipped = format_tool_output(full, row['exit_code'], truncation_mode)
         require(
-            row['truncated'] == (len(full) > 6000)
+            row['truncated'] == expected_clipped
             and store.get(row['tool_result_ref']).decode() == expected,
             'truncation mismatch',
         )

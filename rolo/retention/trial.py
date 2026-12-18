@@ -14,7 +14,7 @@ from ..inference import render_request, split_thinking
 from ..manifest import sign_inventory, verify_signature
 from ..production.session import decode_files
 from ..storage import canonical, digest, lines, read, write
-from .fork import Driver, Run, arms, compare_prefix, comparison, decision_points
+from .fork import Driver, Run, arms, compare_prefix, comparison, decision_points, valid_tolerance
 from .kv import Snapshots, verify_snapshot
 from .tasks import inspect_case, run_case
 
@@ -86,12 +86,26 @@ def demo():
     ]
 
 
-def settings(spec, seed, thinking, max_turns, context, mode, budget, image, *, sweep=False, max_tokens=None):
+def settings(
+    spec,
+    seed,
+    thinking,
+    max_turns,
+    context,
+    mode,
+    budget,
+    image,
+    *,
+    sweep=False,
+    max_tokens=None,
+    control_tolerance=0,
+):
     limit = (2048 if thinking else 1024) if max_tokens is None else max_tokens
     require(
         2 <= max_turns <= 64 and 0 < limit < context and 0 <= seed < 2**32 - max_turns,
         'invalid generation limits',
     )
+    require(valid_tolerance(control_tolerance), 'invalid control tolerance')
     packages = {}
     for name in ('mlx', 'mlx-lm', 'transformers', 'tokenizers'):
         try:
@@ -129,6 +143,7 @@ def settings(spec, seed, thinking, max_turns, context, mode, budget, image, *, s
         intervention='blank one tool message body from the fork onward',
         kv_mode=mode,
         kv_budget_bytes=budget,
+        control_tolerance=control_tolerance,
         image=image,
         sweep=sweep,
         packages=packages,
@@ -292,11 +307,27 @@ def evaluate(root, tasks, cfg, tokenizer, model=None):
             return run
 
         source = session('source')
+        extended = 'control_tolerance' in cfg
         for plan in decision_points(source, task, tokenizer, cfg) or [None]:
-            branches = (
-                {arm: session(arm, source, plan, mask) for arm, mask in arms(plan).items()} if plan else {}
-            )
-            row = comparison(task, source, plan, branches)
+            if plan:
+                arm_masks = arms(plan)
+                if model is not None and cfg['kv_mode'] != 'off':
+                    base_tokens = len(source.load(plan['turn'], 'generation_ref')['input_ids'])
+                    token_counts = [
+                        base_tokens
+                        if mask is None
+                        else base_tokens - plan['candidates'][mask['call_id']]['removed_tokens']
+                        for mask in arm_masks.values()
+                    ]
+                    estimated = snapshots.estimate_bytes(model, token_counts)
+                    snapshots.reserve_group(estimated)
+                try:
+                    branches = {arm: session(arm, source, plan, mask) for arm, mask in arm_masks.items()}
+                finally:
+                    snapshots.clear_group()
+            else:
+                branches = {}
+            row = comparison(task, source, plan, branches, extended=extended)
             results.append(row)
             if model is not None:
                 print(task['task_id'], plan['request_id'] if plan else '-', row['outcome'], flush=True)

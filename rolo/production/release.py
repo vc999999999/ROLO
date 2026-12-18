@@ -109,7 +109,11 @@ def sha(path):
     return digest(path.read_bytes())
 
 
-def reviewed(batch, partial=False):
+TRACKS = ("all", "clean", "self_repaired")
+
+
+def reviewed(batch, partial=False, *, track="all"):
+    require(track in TRACKS, "invalid recovery track")
     sources = guides(batch)
     frozen = read(batch / "frozen.json")
     require(sha(batch / "sources.lock.json") == frozen["source_lock"], "catalog changed")
@@ -124,16 +128,28 @@ def reviewed(batch, partial=False):
         require(plan["catalog_sha256"] == frozen["source_lock"], "changed source lock")
         queue = lines(queues[plan["queue_sha256"]])
         require([r["task_id"] for r in queue] == plan["ids"], "queue order changed")
-        stopped = False
+        saw_interruption = False
         for task in queue:
             uid = task["task_id"]
             require(digest(canonical(task)) == frozen["questions"][uid], "task hash mismatch")
             case = root / uid
             checked = batch / "checked" / root.name / uid
-            if stopped:
-                require(not case.exists(), "unexpected attempt after interruption")
+            if not case.exists():
+                require(partial or saw_interruption, "missing attempt")
                 continue
-            stopped = (case / "interrupted.json").is_file()
+            interrupted = (case / "interrupted.json").is_file()
+            if interrupted:
+                saw_interruption = True
+                require(not (case / "result.json").exists(), "conflicting terminal states")
+                if (case / "task.json").is_file():
+                    require(read(case / "task.json") == task, "input or task changed")
+                if plan["baseline"]:
+                    continue
+                category = task["category"]
+                require(category in sources and category in CARDS, "unknown source")
+                seen.add(uid)
+                statistics[category].append(dict(task_id=uid, split=task["split"], reason="interrupted"))
+                continue
             if partial and not (checked / "audit.json").is_file():
                 continue
             require(read(case / "task.json") == task, "input or task changed")
@@ -142,10 +158,6 @@ def reviewed(batch, partial=False):
             category = task["category"]
             require(category in sources and category in CARDS, "unknown source")
             seen.add(uid)
-            if stopped:
-                require(not (case / "result.json").exists(), "conflicting terminal states")
-                statistics[category].append(dict(task_id=uid, split=task["split"], reason="interrupted"))
-                continue
             row = read(checked / "audit.json")
             result = read(case / "result.json")
             require(
@@ -182,6 +194,10 @@ def reviewed(batch, partial=False):
             )
             if not review["approved"]:
                 row["reason"] = "editorial rejection"
+                continue
+            is_repaired = bool(row.get("self_repaired", False))
+            if (track == "clean" and is_repaired) or (track == "self_repaired" and not is_repaired):
+                row["reason"] = "track filtered"
                 continue
             sample = read(checked / "sample.json")
             label = read(checked / "supervision.json")
@@ -406,10 +422,18 @@ def reports(package, stats, splits, ref, loaded, slug, limitations, batch_id, ve
             reason = "incorrect routing"
         elif row.get("reason") == "editorial rejection":
             reason = "editorial rejection"
+        elif row.get("reason") == "track filtered":
+            reason = "filtered by recovery track"
         else:
             reason = "incomplete, unreviewed or not independently reproducible"
         rejected[reason] += 1
-    missing = ["Natural recovery was not annotated. The count only includes confirmed annotations."]
+    annotated_recovery = any("self_repaired" in row for row in prod)
+    natural_recoveries = sum(bool(row.get("retained") and row.get("self_repaired")) for row in prod)
+    missing = (
+        []
+        if annotated_recovery
+        else ["Natural recovery was not annotated. The count only includes confirmed annotations."]
+    )
     if not splits["validation"]["unique_samples"]:
         missing.append("No retained validation example. The validation split has zero rows.")
     quality = dict(
@@ -419,7 +443,7 @@ def reports(package, stats, splits, ref, loaded, slug, limitations, batch_id, ve
         rejected=len(prod) - accepted,
         eligible_train=splits["train"]["unique_samples"],
         supervised_tokens={PROFILE: loaded["splits"]["train"]["supervised_tokens"]},
-        natural_recoveries=0,
+        natural_recoveries=natural_recoveries,
         synthetic_fraction=1.0,
         rejection_reasons=[f"{n} × {r}" for r, n in sorted(rejected.items())],
         batches=[batch_id],
@@ -650,7 +674,7 @@ def export(args):
     )
     batch = args.batch.resolve()
     target = read(batch / "target.lock.json")
-    accepted, stats = reviewed(batch, args.partial)
+    accepted, stats = reviewed(batch, args.partial, track=getattr(args, "track", "all"))
     require(accepted, "no reviewed examples")
     catalog = {r["name"]: r for r in read(batch / "sources.lock.json")}
     key, key_id, pub = identity(args.key)
@@ -793,6 +817,12 @@ def main():
     parser.add_argument("--reader-python", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--version", required=True, help="Dataset version, for example 0.1.0")
+    parser.add_argument(
+        "--track",
+        choices=TRACKS,
+        default="all",
+        help="Filter approved examples by recovery track (all, clean, or self_repaired)",
+    )
     parser.add_argument("--partial", action="store_true", help="temporary validation only, no archive")
     parser.add_argument(
         "--authorized-cc-by",

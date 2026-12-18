@@ -13,9 +13,16 @@ from rolo.capture import decode_response, SYSTEM
 from rolo.checks import check_generation, detached, skill_prompt, reconcile
 from rolo.collect import attempt, freeze, image_id, SKILL
 from rolo.grade import grade
-from rolo.inference import decode_calls, render_request, sse
+from rolo.inference import (
+    JSONToolAdapter,
+    LocalModel,
+    OpenAICompatibleLocalModel,
+    decode_calls,
+    render_request,
+    sse,
+)
 from rolo.labels import method_issue, render, superseded_outputs, targets
-from rolo.sandbox import TOOLS, Box, grade_many
+from rolo.sandbox import TOOLS, Box, format_tool_output, grade_many
 from rolo.storage import Evidence, lines
 from rolo.tasks import ledger, references, CASES
 
@@ -133,6 +140,136 @@ class ProtocolTests(unittest.TestCase):
                 check_generation(dict(gen, output='fixed.xlsx'), row)
         with self.assertRaises(ValueError):
             decode_response(b'data: {}\n\n')
+
+    def test_truncation_modes_tail_and_head_tail(self):
+        long_text = 'H' * 2000 + 'M' * 3500 + 'T' * 4000
+        tail_out, tail_clipped = format_tool_output(long_text, 0, 'tail')
+        self.assertTrue(tail_clipped)
+        self.assertEqual(tail_out, '[truncated to last 6000 chars]\n' + long_text[-6000:] + '\n[exit 0]')
+
+        ht_out, ht_clipped = format_tool_output(long_text, 2, 'head_tail')
+        self.assertTrue(ht_clipped)
+        self.assertEqual(
+            ht_out,
+            'H' * 2000 + '\n[... truncated 3500 chars ...]\n' + 'T' * 4000 + '\n[exit 2]',
+        )
+        short_out, short_clipped = format_tool_output('ok', 0, 'head_tail')
+        self.assertFalse(short_clipped)
+        self.assertEqual(short_out, 'ok\n[exit 0]')
+
+    def test_model_adapters_gc_policy_and_vllm_local_model(self):
+        from io import BytesIO
+        from types import SimpleNamespace
+
+        adapter = JSONToolAdapter()
+        content, calls = adapter.decode_calls('```json\n{"name":"bash","arguments":{"command":"ls"}}\n```', 2)
+        self.assertEqual(content, '')
+        self.assertEqual(calls[0]['id'], 'call_2_0')
+        self.assertEqual(calls[0]['function'], {'name': 'bash', 'arguments': '{"command":"ls"}'})
+        plain, no_calls = adapter.decode_calls('All done.', 2)
+        self.assertEqual((plain, no_calls), ('All done.', []))
+
+        # Verify LocalModel conditional GC trigger without loading MLX weights.
+        dummy = LocalModel.__new__(LocalModel)
+        dummy.gc_interval = 4
+        dummy.gc_memory_gb = 10.0
+        dummy._cold_resets = 1
+        dummy._oom_failures = 0
+        dummy._last_peak_gb = 2.0
+        fake_mx = SimpleNamespace(clear_cache=lambda: None, get_active_memory=lambda: int(2e9))
+        with patch('rolo.inference.gc.collect') as mock_gc:
+            self.assertFalse(dummy._maybe_reclaim_memory(fake_mx))
+            self.assertEqual(mock_gc.call_count, 0)
+            dummy._cold_resets = 4
+            self.assertTrue(dummy._maybe_reclaim_memory(fake_mx))
+            self.assertEqual(mock_gc.call_count, 1)
+            dummy._cold_resets = 5
+            dummy._last_peak_gb = 12.5
+            self.assertTrue(dummy._maybe_reclaim_memory(fake_mx))
+            self.assertEqual(mock_gc.call_count, 2)
+
+        # Verify OpenAICompatibleLocalModel captures token_ids, logprobs and origin='vllm_local'.
+        vllm_payload = dict(
+            id='cmpl-1',
+            model='local-qwen-vllm',
+            prompt_token_ids=[11, 12, 13, 14],
+            choices=[
+                dict(
+                    index=0,
+                    finish_reason='tool_calls',
+                    token_ids=[21, 22, 23],
+                    message=dict(
+                        role='assistant',
+                        reasoning_content='check dir',
+                        content='',
+                        tool_calls=[
+                            dict(id='tc1', type='function', function=dict(name='ls', arguments='{"path":"."}'))
+                        ],
+                    ),
+                    logprobs=dict(content=[dict(logprob=-0.1), dict(logprob=-0.2), dict(logprob=-0.05)]),
+                )
+            ],
+            usage=dict(prompt_tokens=4, completion_tokens=3, total_tokens=7),
+        )
+
+        class FakeResp:
+            def __enter__(self):
+                return iter([json.dumps(vllm_payload).encode()])
+
+            def __exit__(self, *_):
+                pass
+
+        vllm = OpenAICompatibleLocalModel('local-qwen-vllm', 'http://127.0.0.1:8000/v1', thinking=True, session_seed=50)
+        vllm.opener.open = lambda req, timeout=None: FakeResp()
+        wire = vllm(
+            json.dumps(
+                dict(
+                    model='local-qwen-vllm',
+                    stream=True,
+                    max_tokens=256,
+                    messages=[dict(role='user', content='hi')],
+                    tools=[],
+                )
+            ).encode(),
+            1,
+        )
+        msg, reason, usage = decode_response(wire)
+        self.assertEqual(vllm.generation['origin'], 'vllm_local')
+        self.assertFalse(vllm.generation['remote'])
+        self.assertEqual(vllm.generation['seed'], 50)
+        self.assertEqual(reason, 'tool_calls')
+        self.assertEqual(usage['prompt_tokens'], 4)
+        self.assertEqual(usage['completion_tokens'], 3)
+        self.assertIsNone(
+            check_generation(
+                vllm.generation, dict(message=msg, source_seq=1, finish_reason=reason)
+            )
+        )
+
+        # Also verify non-default JSON adapter roundtrips through format_generation and check_generation.
+        vllm_json = OpenAICompatibleLocalModel(
+            'local-qwen-vllm', 'http://127.0.0.1:8000/v1', thinking=True, session_seed=50, adapter='json'
+        )
+        vllm_json.opener.open = lambda req, timeout=None: FakeResp()
+        wire_json = vllm_json(
+            json.dumps(
+                dict(
+                    model='local-qwen-vllm',
+                    stream=True,
+                    max_tokens=256,
+                    messages=[dict(role='user', content='hi')],
+                    tools=[],
+                )
+            ).encode(),
+            1,
+        )
+        msg_json, reason_json, _ = decode_response(wire_json)
+        self.assertEqual(vllm_json.generation['adapter'], 'json')
+        self.assertIsNone(
+            check_generation(
+                vllm_json.generation, dict(message=msg_json, source_seq=1, finish_reason=reason_json)
+            )
+        )
 
     def test_static_residual(self):
         args = [dict(type='function', function=x) for x in TOOLS]
@@ -300,6 +437,15 @@ class SandboxTests(unittest.TestCase):
                 self.assertEqual(after, box.initial)
                 self.assertIn('temporary', visible)
                 self.assertNotIn('work/transient', snapshots[-1])
+                raw_tree = box.snapshot_files()
+                self.assertEqual(raw_tree['work/input.xlsx']['ref']['sha256'], box._known_blobs[raw_tree['work/input.xlsx']['ref']['sha256']]['sha256'])
+                with Box(image_id(), ledger(0)[1], e, strict_snapshots=True) as strict_box:
+                    self.assertEqual(strict_box.initial, box.initial)
+                    s1, _ = strict_box.call('0', 'write', dict(path='a', content='one'))
+                    s2, _ = strict_box.call('1', 'edit', dict(path='a', old='one', new='two'))
+                    self.assertEqual(json.loads(e.get(s1['after'])), snapshots[0])
+                    self.assertEqual(json.loads(e.get(s2['before'])), snapshots[0])
+                    self.assertEqual(json.loads(e.get(s2['after'])), snapshots[1])
 
     def test_rejected_tool_is_not_a_sandbox_execution(self):
         with TemporaryDirectory() as tmp:
